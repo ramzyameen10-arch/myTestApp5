@@ -32,12 +32,19 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.v2ray.ang.R
+import com.v2ray.ang.handler.MmkvManager
 import com.v2ray.ang.ui.mobile.main.MainAction
 import com.v2ray.ang.vm.MainViewModel
+
+private val DarkBg = Color(0xFF0E1116)
+private val TextPrimary = Color(0xFFFFFFFF)
+private val TextSecondary = Color(0xFFB0BEC5)
 
 /**
  * واجهة "اتصالي" الرئيسية. واجهة عرض تعتمد على الـ ViewModel نفسه،
@@ -58,52 +65,70 @@ fun IttisaliHomeScreen(
     var menuOpen by remember { mutableStateOf(false) }
 
     val running = uiState.isRunning
-    val accent = if (running) Color(0xFF2E7D32) else Color(0xFF546E7A)
+    val testing = uiState.isTesting
+    val accent = if (running) Color(0xFF43A047) else Color(0xFF78909C)
     val canToggle = running || selected != null
 
-    // بعد الاتصال يُقاس البنج تلقائياً، كما في الواجهة الأصلية.
+    // نتيجة البنج تُقرأ من التخزين بعد انتهاء الاختبار، لتظهر مباشرة.
+    val delay by remember(selected?.guid, testing, running) {
+        mutableStateOf(selected?.guid?.let { MmkvManager.decodeServerAffiliationInfo(it)?.testDelayMillis } ?: 0L)
+    }
+
+    // بعد ظهور حالة "متصل" يُجرى اختبار البنج تلقائياً.
     LaunchedEffect(running) {
         if (running) onAction(MainAction.TestCurrentServer)
     }
 
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
         Column(
-            modifier = Modifier.fillMaxSize().padding(20.dp),
+            modifier = Modifier
+                .fillMaxSize()
+                .background(DarkBg)
+                .padding(start = 20.dp, end = 20.dp, top = 56.dp, bottom = 28.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            // الشريط العلوي: الاسم، تحديث، الواجهة الأصلية
+            // الشريط العلوي
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     text = "اتصالي",
-                    style = MaterialTheme.typography.headlineMedium,
+                    style = MaterialTheme.typography.headlineLarge.copy(fontWeight = FontWeight.Bold),
+                    color = TextPrimary,
                     modifier = Modifier.weight(1f)
                 )
-                IconButton(onClick = { onAction(MainAction.UpdateSubscriptions) }) {
-                    Text("↻", style = MaterialTheme.typography.titleLarge)
+                IconButton(onClick = { onAction(MainAction.UpdateSubscriptions) }, modifier = Modifier.size(52.dp)) {
+                    Text("↻", fontSize = 30.sp, color = TextPrimary)
                 }
-                IconButton(onClick = onOpenClassic) {
-                    Icon(painterResource(R.drawable.ic_settings_24dp), contentDescription = "الواجهة الرئيسية")
+                IconButton(onClick = onOpenClassic, modifier = Modifier.size(52.dp)) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_settings_24dp),
+                        contentDescription = "الواجهة الرئيسية",
+                        tint = TextPrimary,
+                        modifier = Modifier.size(32.dp)
+                    )
                 }
             }
 
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(16.dp))
 
             // اختيار التكوين في أعلى الصفحة
             Box(Modifier.fillMaxWidth()) {
                 OutlinedButton(
                     onClick = { menuOpen = true },
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().height(64.dp),
                     enabled = servers.isNotEmpty()
                 ) {
                     Text(
                         text = selected?.profile?.remarks
-                            ?: if (servers.isEmpty()) "لا توجد تكوينات" else "اختر تكويناً"
+                            ?: if (servers.isEmpty()) "لا توجد تكوينات" else "اختر تكويناً",
+                        fontSize = 20.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = TextPrimary
                     )
                 }
                 DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                     servers.forEach { item ->
                         DropdownMenuItem(
-                            text = { Text(item.profile.remarks) },
+                            text = { Text(item.profile.remarks, fontSize = 18.sp) },
                             onClick = {
                                 menuOpen = false
                                 onAction(MainAction.SelectServer(item.guid))
@@ -115,9 +140,10 @@ fun IttisaliHomeScreen(
 
             Spacer(Modifier.weight(1f))
 
+            // زر الاتصال
             Box(
                 modifier = Modifier
-                    .size(180.dp)
+                    .size(200.dp)
                     .clip(CircleShape)
                     .background(accent)
                     .clickable(enabled = canToggle) { onAction(MainAction.ToggleService) },
@@ -127,30 +153,41 @@ fun IttisaliHomeScreen(
                     painter = painterResource(if (running) R.drawable.ic_stop_24dp else R.drawable.ic_play_24dp),
                     contentDescription = if (running) "قطع الاتصال" else "اتصال",
                     tint = Color.White,
-                    modifier = Modifier.size(64.dp)
+                    modifier = Modifier.size(80.dp)
                 )
             }
 
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(18.dp))
 
+            // الحالة
             Text(
                 text = if (running) "متصل" else "غير متصل",
-                style = MaterialTheme.typography.titleMedium,
-                color = accent
+                fontSize = 24.sp,
+                fontWeight = FontWeight.Bold,
+                color = if (running) Color(0xFF81C784) else TextSecondary
             )
 
-            if (running) {
-                val delay = selected?.testDelayMillis ?: 0L
-                val pingText = when {
-                    uiState.isTesting -> "جارٍ قياس البنج..."
-                    delay > 0L -> "البنج: $delay ms"
-                    delay < 0L -> "فشل قياس البنج"
-                    else -> ""
-                }
-                if (pingText.isNotEmpty()) {
-                    Spacer(Modifier.height(6.dp))
-                    Text(text = pingText, style = MaterialTheme.typography.bodyLarge)
-                }
+            Spacer(Modifier.height(12.dp))
+
+            // زر اختبار البنج تحت الحالة
+            OutlinedButton(
+                onClick = { onAction(MainAction.TestCurrentServer) },
+                enabled = running && !testing
+            ) {
+                Text("اختبار البنج", fontSize = 18.sp, color = TextPrimary)
+            }
+
+            Spacer(Modifier.height(12.dp))
+
+            // نتيجة الاختبار
+            val pingText = when {
+                testing -> "جاري اختبار سرعة الاتصال..."
+                running && delay > 0L -> "البنج: $delay ms"
+                running && delay < 0L -> "فشل اختبار سرعة الاتصال"
+                else -> ""
+            }
+            if (pingText.isNotEmpty()) {
+                Text(text = pingText, fontSize = 20.sp, fontWeight = FontWeight.Medium, color = TextPrimary)
             }
 
             Spacer(Modifier.weight(1f))
