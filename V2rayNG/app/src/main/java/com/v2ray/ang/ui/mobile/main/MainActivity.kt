@@ -48,6 +48,11 @@ import com.v2ray.ang.util.Base64Util
 import com.v2ray.ang.util.LogUtil
 import com.v2ray.ang.util.Utils
 import com.v2ray.ang.vm.MainViewModel
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import com.v2ray.ang.ui.mobile.main.component.IttisaliHomeScreen
 
 open class MainActivity : HelperBaseComponentActivity() {
 
@@ -124,7 +129,18 @@ open class MainActivity : HelperBaseComponentActivity() {
         onAction: (MainAction) -> Unit,
         onNavigate: (MainDestination) -> Unit
     ) {
-        MainScreen(mainViewModel, onAction, onNavigate)
+        var showClassic by rememberSaveable { mutableStateOf(false) }
+        if (showClassic) {
+            BackHandler { showClassic = false }
+            MainScreen(mainViewModel, onAction, onNavigate)
+        } else {
+            IttisaliHomeScreen(
+                mainViewModel = mainViewModel,
+                onAction = onAction,
+                onOpenClassic = { showClassic = true },
+                onNavigate = onNavigate
+            )
+        }
     }
 
     private fun handleMainAction(action: MainAction) {
