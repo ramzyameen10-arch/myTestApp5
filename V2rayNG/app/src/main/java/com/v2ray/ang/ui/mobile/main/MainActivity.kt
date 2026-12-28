@@ -137,8 +137,7 @@ open class MainActivity : HelperBaseComponentActivity() {
             IttisaliHomeScreen(
                 mainViewModel = mainViewModel,
                 onAction = onAction,
-                onOpenClassic = { showClassic = true },
-                onNavigate = onNavigate
+                onOpenClassic = { showClassic = true }
             )
         }
     }
