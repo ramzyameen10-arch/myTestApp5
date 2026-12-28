@@ -71,7 +71,7 @@ fun IttisaliHomeScreen(
             modifier = Modifier.fillMaxSize().padding(20.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            // الشريط العلوي: الاسم، تحديث، إضافة، الواجهة الأصلية
+            // الشريط العلوي: الاسم، تحديث، الواجهة الأصلية
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     text = "اتصالي",
@@ -80,9 +80,6 @@ fun IttisaliHomeScreen(
                 )
                 IconButton(onClick = { onAction(MainAction.UpdateSubscriptions) }) {
                     Text("↻", style = MaterialTheme.typography.titleLarge)
-                }
-                IconButton(onClick = onOpenClassic) {
-                    Text("＋", style = MaterialTheme.typography.titleLarge)
                 }
                 IconButton(onClick = onOpenClassic) {
                     Icon(painterResource(R.drawable.ic_settings_24dp), contentDescription = "الواجهة الرئيسية")
