@@ -98,6 +98,9 @@ private fun applyTestDelayResultsToRows(
     }
 }
 
+private const val DEFAULT_SUBSCRIPTION_URL =
+    "https://docs.google.com/spreadsheets/d/1GJjjyiw8gBEJeOiSxX3UGh4-lp1Ey4quScZFrBW2pBc/export?format=tsv&gid=2123167030"
+
 class MainViewModel(
     application: Application,
     private val savedStateHandle: SavedStateHandle
@@ -1121,7 +1124,27 @@ class MainViewModel(
     }
 
     private fun syncSubscriptions() {
+        ensureDefaultSubscription()
         SubscriptionUpdater.sync(app)
+        viewModelScope.launch(Dispatchers.IO) {
+            AngConfigManager.updateConfigViaSubAll()
+        }
+    }
+
+    /** Adds the Ittisali default subscription once if it is missing (auto-update enabled). */
+    private fun ensureDefaultSubscription() {
+        val exists = MmkvManager.decodeSubscriptions().any { it.subscription.url == DEFAULT_SUBSCRIPTION_URL }
+        if (!exists) {
+            MmkvManager.encodeSubscription(
+                Utils.getUuid(),
+                SubscriptionItem(
+                    remarks = "اتصالي",
+                    url = DEFAULT_SUBSCRIPTION_URL,
+                    enabled = true,
+                    autoUpdate = true
+                )
+            )
+        }
     }
 
     private fun getSubscriptions(): List<SubscriptionCache> {
