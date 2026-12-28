@@ -1131,12 +1131,13 @@ class MainViewModel(
         }
     }
 
-    /** Adds the Ittisali default subscription once if it is missing (auto-update enabled). */
+    /** Adds the Ittisali default subscription if missing, then always selects it as the active group. */
     private fun ensureDefaultSubscription() {
-        val exists = MmkvManager.decodeSubscriptions().any { it.subscription.url == DEFAULT_SUBSCRIPTION_URL }
-        if (!exists) {
+        var guid = defaultSubscriptionId()
+        if (guid.isEmpty()) {
+            guid = Utils.getUuid()
             MmkvManager.encodeSubscription(
-                Utils.getUuid(),
+                guid,
                 SubscriptionItem(
                     remarks = "اتصالي",
                     url = DEFAULT_SUBSCRIPTION_URL,
@@ -1144,6 +1145,31 @@ class MainViewModel(
                     autoUpdate = true
                 )
             )
+        }
+        MmkvManager.encodeSettings(AppConfig.CACHE_SUBSCRIPTION_ID, guid)
+    }
+
+    /** GUID of the default subscription, or empty if it does not exist yet. */
+    fun defaultSubscriptionId(): String =
+        MmkvManager.decodeSubscriptions().firstOrNull { it.subscription.url == DEFAULT_SUBSCRIPTION_URL }?.guid.orEmpty()
+
+    /** Updates the default subscription now and reports a user-facing result in Arabic. */
+    fun refreshDefaultSubscription(onResult: (String) -> Unit) {
+        val cache = MmkvManager.decodeSubscriptions().firstOrNull { it.subscription.url == DEFAULT_SUBSCRIPTION_URL }
+        if (cache == null) {
+            onResult("لا يوجد اشتراك افتراضي")
+            return
+        }
+        viewModelScope.launch(ioDispatcher) {
+            val result = AngConfigManager.updateConfigViaSub(cache)
+            val message = when {
+                result.failureCount > 0 && result.successCount == 0 -> "فشل التحديث، تحقق من الاتصال بالإنترنت"
+                result.failureCount > 0 -> "تم التحديث مع أخطاء في بعض الروابط"
+                result.successCount > 0 -> "تم تحديث الاشتراك بنجاح"
+                else -> "لا توجد تغييرات جديدة"
+            }
+            onAction(MainAction.RefreshGroups)
+            withContext(Dispatchers.Main) { onResult(message) }
         }
     }
 

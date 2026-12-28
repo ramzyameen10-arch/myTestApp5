@@ -1,5 +1,6 @@
 package com.v2ray.ang.ui.mobile.main.component
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -12,6 +13,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -57,12 +59,15 @@ fun IttisaliHomeScreen(
     onOpenClassic: () -> Unit,
 ) {
     val uiState by mainViewModel.uiState.collectAsStateWithLifecycle()
-    val serversFlow = remember(uiState.selectedGroupId) {
-        mainViewModel.serversForGroup(uiState.selectedGroupId)
+    val groupId = mainViewModel.defaultSubscriptionId().ifEmpty { uiState.selectedGroupId }
+    val serversFlow = remember(groupId) {
+        mainViewModel.serversForGroup(groupId)
     }
     val servers by serversFlow.collectAsStateWithLifecycle()
     val selected = servers.firstOrNull { it.guid == uiState.selectedGuid }
     var menuOpen by remember { mutableStateOf(false) }
+    var refreshing by remember { mutableStateOf(false) }
+    var refreshMessage by remember { mutableStateOf("") }
 
     val running = uiState.isRunning
     val testing = uiState.isTesting
@@ -95,7 +100,19 @@ fun IttisaliHomeScreen(
                     color = TextPrimary,
                     modifier = Modifier.weight(1f)
                 )
-                IconButton(onClick = { onAction(MainAction.UpdateSubscriptions) }, modifier = Modifier.size(52.dp)) {
+                IconButton(
+                    onClick = {
+                        if (!refreshing) {
+                            refreshing = true
+                            refreshMessage = "جاري تحديث التكوينات..."
+                            mainViewModel.refreshDefaultSubscription { msg ->
+                                refreshing = false
+                                refreshMessage = msg
+                            }
+                        }
+                    },
+                    modifier = Modifier.size(52.dp)
+                ) {
                     Text("↻", fontSize = 30.sp, color = TextPrimary)
                 }
                 IconButton(onClick = onOpenClassic, modifier = Modifier.size(52.dp)) {
@@ -108,6 +125,11 @@ fun IttisaliHomeScreen(
                 }
             }
 
+            if (refreshMessage.isNotEmpty()) {
+                Spacer(Modifier.height(10.dp))
+                Text(text = refreshMessage, fontSize = 17.sp, color = TextSecondary)
+            }
+
             Spacer(Modifier.height(16.dp))
 
             // اختيار التكوين في أعلى الصفحة
@@ -115,7 +137,9 @@ fun IttisaliHomeScreen(
                 OutlinedButton(
                     onClick = { menuOpen = true },
                     modifier = Modifier.fillMaxWidth().height(64.dp),
-                    enabled = servers.isNotEmpty()
+                    enabled = servers.isNotEmpty(),
+                    border = BorderStroke(2.dp, Color(0xFF90A4AE)),
+                    shape = RoundedCornerShape(14.dp)
                 ) {
                     Text(
                         text = selected?.profile?.remarks
