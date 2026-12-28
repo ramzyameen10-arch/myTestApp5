@@ -75,8 +75,13 @@ fun IttisaliHomeScreen(
     val canToggle = running || selected != null
 
     // نتيجة البنج تُقرأ من التخزين بعد انتهاء الاختبار، لتظهر مباشرة.
-    val delay by remember(selected?.guid, testing, running) {
-        mutableStateOf(selected?.guid?.let { MmkvManager.decodeServerAffiliationInfo(it)?.testDelayMillis } ?: 0L)
+    var pingDelay by remember { mutableStateOf(0L) }
+    LaunchedEffect(selected?.guid) {
+        while (true) {
+            val guid = selected?.guid
+            pingDelay = guid?.let { MmkvManager.decodeServerAffiliationInfo(it)?.testDelayMillis } ?: 0L
+            kotlinx.coroutines.delay(1000)
+        }
     }
 
     // بعد ظهور حالة "متصل" يُجرى اختبار البنج تلقائياً.
@@ -94,12 +99,7 @@ fun IttisaliHomeScreen(
         ) {
             // الشريط العلوي
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = "اتصالي",
-                    style = MaterialTheme.typography.headlineLarge.copy(fontWeight = FontWeight.Bold),
-                    color = TextPrimary,
-                    modifier = Modifier.weight(1f)
-                )
+                Spacer(Modifier.weight(1f))
                 IconButton(
                     onClick = {
                         if (!refreshing) {
@@ -133,6 +133,14 @@ fun IttisaliHomeScreen(
             Spacer(Modifier.height(16.dp))
 
             // اختيار التكوين في أعلى الصفحة
+            Text(
+                text = "اختر تكوين",
+                fontSize = 20.sp,
+                fontWeight = FontWeight.Bold,
+                color = TextPrimary,
+                modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(Modifier.height(8.dp))
             Box(Modifier.fillMaxWidth()) {
                 OutlinedButton(
                     onClick = { menuOpen = true },
@@ -206,8 +214,8 @@ fun IttisaliHomeScreen(
             // نتيجة الاختبار
             val pingText = when {
                 testing -> "جاري اختبار سرعة الاتصال..."
-                running && delay > 0L -> "البنج: $delay ms"
-                running && delay < 0L -> "فشل اختبار سرعة الاتصال"
+                running && pingDelay > 0L -> "البنج: $pingDelay ms"
+                running && pingDelay < 0L -> "فشل اختبار سرعة الاتصال"
                 else -> ""
             }
             if (pingText.isNotEmpty()) {
