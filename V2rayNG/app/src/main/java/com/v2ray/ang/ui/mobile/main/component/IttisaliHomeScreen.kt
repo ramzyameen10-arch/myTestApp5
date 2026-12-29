@@ -6,6 +6,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -67,6 +69,9 @@ fun IttisaliHomeScreen(
     val servers by serversFlow.collectAsStateWithLifecycle()
     val selected = servers.firstOrNull { it.guid == uiState.selectedGuid }
     var menuOpen by remember { mutableStateOf(false) }
+    var autoPending by remember { mutableStateOf(false) }
+    var sawTesting by remember { mutableStateOf(false) }
+    var pendingConnect by remember { mutableStateOf(false) }
     var refreshing by remember { mutableStateOf(false) }
     var refreshMessage by remember { mutableStateOf("") }
 
@@ -84,6 +89,33 @@ fun IttisaliHomeScreen(
     }
     LaunchedEffect(running) {
         if (!running) lastTest = null
+    }
+
+    // اختيار تلقائي: بعد انتهاء اختبار الكل، يُختار الأسرع ويُتصل به مباشرة.
+    LaunchedEffect(testing) {
+        if (autoPending) {
+            if (testing) {
+                sawTesting = true
+            } else if (sawTesting) {
+                autoPending = false
+                sawTesting = false
+                val best = servers.filter { it.testDelayMillis > 0L }.minByOrNull { it.testDelayMillis }
+                if (best == null) {
+                    refreshMessage = "لا يوجد تكوين ناجح في الاختبار"
+                } else {
+                    onAction(MainAction.SelectServer(best.guid))
+                    if (running) pendingConnect = true
+                    onAction(MainAction.ToggleService)
+                }
+            }
+        }
+    }
+    // إذا كان متصلاً بتكوين آخر: يتوقف أولاً ثم يتصل بالأسرع.
+    LaunchedEffect(running, pendingConnect) {
+        if (pendingConnect && !running) {
+            pendingConnect = false
+            onAction(MainAction.ToggleService)
+        }
     }
 
     // بعد ظهور حالة "متصل" يُجرى اختبار البنج تلقائياً.
@@ -162,7 +194,14 @@ fun IttisaliHomeScreen(
                 DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                     servers.forEach { item ->
                         DropdownMenuItem(
-                            text = { Text(item.profile.remarks, fontSize = 18.sp) },
+                            text = {
+                                val state = when {
+                                    item.testDelayMillis > 0L -> "${item.testDelayMillis} ms"
+                                    item.testDelayMillis < 0L -> "فشل"
+                                    else -> "لم يُختبر"
+                                }
+                                Text("${item.profile.remarks}  —  $state", fontSize = 18.sp)
+                            },
                             onClick = {
                                 menuOpen = false
                                 onAction(MainAction.SelectServer(item.guid))
@@ -177,7 +216,7 @@ fun IttisaliHomeScreen(
             // زر الاتصال
             Box(
                 modifier = Modifier
-                    .size(200.dp)
+                    .size(150.dp)
                     .clip(CircleShape)
                     .background(accent)
                     .clickable(enabled = canToggle) { onAction(MainAction.ToggleService) },
@@ -187,7 +226,7 @@ fun IttisaliHomeScreen(
                     painter = painterResource(if (running) R.drawable.ic_stop_24dp else R.drawable.ic_play_24dp),
                     contentDescription = if (running) "قطع الاتصال" else "اتصال",
                     tint = Color.White,
-                    modifier = Modifier.size(80.dp)
+                    modifier = Modifier.size(60.dp)
                 )
             }
 
@@ -204,11 +243,25 @@ fun IttisaliHomeScreen(
             Spacer(Modifier.height(12.dp))
 
             // زر اختبار البنج تحت الحالة
-            OutlinedButton(
-                onClick = { onAction(MainAction.TestCurrentServer) },
-                enabled = running && !testing
-            ) {
-                Text("اختبار الاتصال", fontSize = 18.sp, color = TextPrimary)
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                OutlinedButton(
+                    onClick = { onAction(MainAction.TestCurrentServer) },
+                    enabled = running && !testing
+                ) {
+                    Text("اختبار الاتصال", fontSize = 18.sp, color = TextPrimary)
+                }
+                OutlinedButton(
+                    onClick = {
+                        if (!testing) {
+                            autoPending = true
+                            sawTesting = false
+                            onAction(MainAction.TestRealAllServers)
+                        }
+                    },
+                    enabled = !testing && servers.isNotEmpty()
+                ) {
+                    Text("اختيار تلقائي", fontSize = 18.sp, color = TextPrimary)
+                }
             }
 
             Spacer(Modifier.height(12.dp))
