@@ -40,8 +40,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.v2ray.ang.R
-import com.v2ray.ang.handler.MmkvManager
+import com.v2ray.ang.dto.ConnectionTestResult
 import com.v2ray.ang.ui.mobile.main.MainAction
+import com.v2ray.ang.ui.mobile.main.MainStatus
 import com.v2ray.ang.vm.MainViewModel
 
 private val DarkBg = Color(0xFF0E1116)
@@ -75,13 +76,14 @@ fun IttisaliHomeScreen(
     val canToggle = running || selected != null
 
     // نتيجة البنج تُقرأ من التخزين بعد انتهاء الاختبار، لتظهر مباشرة.
-    var pingDelay by remember { mutableStateOf(0L) }
-    LaunchedEffect(selected?.guid) {
-        while (true) {
-            val guid = selected?.guid
-            pingDelay = guid?.let { MmkvManager.decodeServerAffiliationInfo(it)?.testDelayMillis } ?: 0L
-            kotlinx.coroutines.delay(1000)
-        }
+    // نتيجة القياس تأتي في الحالة نفسها التي تعرضها الواجهة الأصلية، وتبقى حتى الانفصال.
+    var lastTest by remember { mutableStateOf<ConnectionTestResult?>(null) }
+    val currentStatus = uiState.status
+    LaunchedEffect(currentStatus) {
+        if (currentStatus is MainStatus.ConnectionTest) lastTest = currentStatus.result
+    }
+    LaunchedEffect(running) {
+        if (!running) lastTest = null
     }
 
     // بعد ظهور حالة "متصل" يُجرى اختبار البنج تلقائياً.
@@ -206,7 +208,7 @@ fun IttisaliHomeScreen(
                 onClick = { onAction(MainAction.TestCurrentServer) },
                 enabled = running && !testing
             ) {
-                Text("اختبار البنج", fontSize = 18.sp, color = TextPrimary)
+                Text("اختبار الاتصال", fontSize = 18.sp, color = TextPrimary)
             }
 
             Spacer(Modifier.height(12.dp))
@@ -214,8 +216,8 @@ fun IttisaliHomeScreen(
             // نتيجة الاختبار
             val pingText = when {
                 testing -> "جاري اختبار سرعة الاتصال..."
-                running && pingDelay > 0L -> "البنج: $pingDelay ms"
-                running && pingDelay < 0L -> "فشل اختبار سرعة الاتصال"
+                running && (lastTest?.delayMillis ?: 0L) > 0L -> "البنج: ${lastTest?.delayMillis} ms"
+                running && lastTest?.errorMessage?.isNotEmpty() == true -> "فشل اختبار الاتصال"
                 else -> ""
             }
             if (pingText.isNotEmpty()) {
