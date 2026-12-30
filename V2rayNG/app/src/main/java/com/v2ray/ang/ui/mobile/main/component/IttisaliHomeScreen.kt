@@ -22,6 +22,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -76,6 +77,8 @@ fun IttisaliHomeScreen(
     var refreshMessage by remember { mutableStateOf("") }
 
     val running = uiState.isRunning
+    val autoSwitch by mainViewModel.autoSwitchEnabled.collectAsStateWithLifecycle()
+    val notice by mainViewModel.autoSwitchNotice.collectAsStateWithLifecycle()
     val testing = uiState.isTesting
     val accent = if (running) Color(0xFF43A047) else Color(0xFF78909C)
     val canToggle = running || selected != null
@@ -275,6 +278,27 @@ fun IttisaliHomeScreen(
             }
             if (pingText.isNotEmpty()) {
                 Text(text = pingText, fontSize = 20.sp, fontWeight = FontWeight.Medium, color = TextPrimary)
+            }
+
+            Spacer(Modifier.height(12.dp))
+
+            // مفتاح التبديل التلقائي (مطفأ افتراضياً)
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = "تبديل تلقائي (واي فاي ↔ بيانات)",
+                    fontSize = 17.sp,
+                    color = TextPrimary,
+                    modifier = Modifier.weight(1f)
+                )
+                Switch(
+                    checked = autoSwitch,
+                    onCheckedChange = { mainViewModel.setAutoSwitchEnabled(it) }
+                )
+            }
+
+            notice?.let {
+                Spacer(Modifier.height(8.dp))
+                Text(text = it, fontSize = 16.sp, color = TextSecondary)
             }
 
             Spacer(Modifier.weight(1f))

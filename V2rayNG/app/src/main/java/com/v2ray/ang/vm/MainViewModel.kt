@@ -67,6 +67,13 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.util.concurrent.ConcurrentHashMap
 import java.util.regex.PatternSyntaxException
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.flow.first
 
 internal fun locateProfileGroupId(subscriptionId: String, groups: List<GroupMapItem>): String? {
     // A blank ID in an imported profile means Default; a blank UI group ID means All.
@@ -1124,6 +1131,7 @@ class MainViewModel(
     }
 
     private fun syncSubscriptions() {
+        if (_autoSwitchEnabled.value) startNetworkWatch()
         ensureDefaultSubscription()
         SubscriptionUpdater.sync(app)
         viewModelScope.launch(Dispatchers.IO) {
@@ -1239,6 +1247,106 @@ class MainViewModel(
     }
 
     // ---------- Factory ----------
+    // ---------- تبديل تلقائي للتكوين عند تغيّر الواي فاي / البيانات ----------
+    private val autoSwitchKey = "ittisali_auto_switch"
+    private val _autoSwitchEnabled = MutableStateFlow(MmkvManager.decodeSettingsBool(autoSwitchKey, false))
+    val autoSwitchEnabled: StateFlow<Boolean> = _autoSwitchEnabled.asStateFlow()
+    private val _autoSwitchNotice = MutableStateFlow<String?>(null)
+    val autoSwitchNotice: StateFlow<String?> = _autoSwitchNotice.asStateFlow()
+
+    private val networkTransports = HashMap<Network, Int>() // 1 = واي فاي، 2 = بيانات
+    private var activeTransport = 0
+    private var switchJob: Job? = null
+    private var lastAutoSwitchAt = 0L
+    private var networkCallback: ConnectivityManager.NetworkCallback? = null
+
+    fun setAutoSwitchEnabled(enabled: Boolean) {
+        MmkvManager.encodeSettings(autoSwitchKey, if (enabled) "1" else "0")
+        _autoSwitchEnabled.value = enabled
+        if (enabled) startNetworkWatch() else stopNetworkWatch()
+    }
+
+    private fun startNetworkWatch() {
+        stopNetworkWatch()
+        val cm = app.getSystemService(ConnectivityManager::class.java) ?: return
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
+                val t = when {
+                    caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> 1
+                    caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> 2
+                    else -> 0
+                }
+                if (t == 0) networkTransports.remove(network) else networkTransports[network] = t
+                onNetworkStateChanged()
+            }
+
+            override fun onLost(network: Network) {
+                networkTransports.remove(network)
+                onNetworkStateChanged()
+            }
+        }
+        val request = NetworkRequest.Builder()
+            .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            .addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
+            .build()
+        cm.registerNetworkCallback(request, callback)
+        networkCallback = callback
+    }
+
+    private fun stopNetworkWatch() {
+        switchJob?.cancel()
+        val cb = networkCallback ?: return
+        app.getSystemService(ConnectivityManager::class.java)?.unregisterNetworkCallback(cb)
+        networkCallback = null
+        networkTransports.clear()
+        activeTransport = 0
+    }
+
+    private fun currentTransport(): Int = when {
+        networkTransports.containsValue(1) -> 1
+        networkTransports.containsValue(2) -> 2
+        else -> 0
+    }
+
+    private fun onNetworkStateChanged() {
+        val t = currentTransport()
+        if (t == 0) return
+        val previous = activeTransport
+        activeTransport = t
+        // لا يُفعَّل إلا عند تغيّر فعلي بين الواي فاي والبيانات، وبعد أن تكون الحالة الأولى مسجّلة.
+        if (previous != 0 && previous != t) scheduleAutoSwitch()
+    }
+
+    private fun scheduleAutoSwitch() {
+        if (!uiState.value.isRunning) return
+        switchJob?.cancel()
+        switchJob = viewModelScope.launch {
+            delay(4_000) // انتظار استقرار الشبكة
+            if (!uiState.value.isRunning) return@launch
+            if (System.currentTimeMillis() - lastAutoSwitchAt < 60_000) return@launch
+            lastAutoSwitchAt = System.currentTimeMillis()
+            runAutoSwitchTest()
+        }
+    }
+
+    private suspend fun runAutoSwitchTest() {
+        val groupId = defaultSubscriptionId().ifEmpty { uiState.value.selectedGroupId }
+        val before = uiState.value.selectedGuid
+        testAllRealPing()
+        withTimeoutOrNull(5_000) { uiState.first { it.isTesting } }
+        withTimeoutOrNull(300_000) { uiState.first { !it.isTesting } }
+        delay(2_000) // تتيح للنتائج أن تُحفظ قبل القراءة
+        val best = serversForGroup(groupId).value
+            .filter { it.testDelayMillis > 0L }
+            .minByOrNull { it.testDelayMillis } ?: return
+        if (best.guid == before || !uiState.value.isRunning) return
+        onAction(MainAction.SelectServer(best.guid))
+        onAction(MainAction.ToggleService) // إيقاف الاتصال الحالي
+        delay(1_500)
+        onAction(MainAction.ToggleService) // الاتصال بالأسرع
+        _autoSwitchNotice.value = "تم التبديل تلقائياً إلى ${best.profile.remarks} (${best.testDelayMillis} ms)"
+    }
+
     class Factory(private val application: Application) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>, extras: CreationExtras): T {
