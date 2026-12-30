@@ -3,19 +3,21 @@ package com.v2ray.ang.ui.mobile.main.component
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -51,6 +53,9 @@ import com.v2ray.ang.vm.MainViewModel
 private val DarkBg = Color(0xFF0E1116)
 private val TextPrimary = Color(0xFFFFFFFF)
 private val TextSecondary = Color(0xFFB0BEC5)
+private val TextHint = Color(0xFF78909C)
+private val BoxBorder = Color(0xFF90A4AE)
+private val AutoButton = Color(0xFF1E88E5)
 
 /**
  * واجهة "اتصالي" الرئيسية. واجهة عرض تعتمد على الـ ViewModel نفسه،
@@ -69,21 +74,21 @@ fun IttisaliHomeScreen(
     }
     val servers by serversFlow.collectAsStateWithLifecycle()
     val selected = servers.firstOrNull { it.guid == uiState.selectedGuid }
+    val autoSwitch by mainViewModel.autoSwitchEnabled.collectAsStateWithLifecycle()
+    val notice by mainViewModel.autoSwitchNotice.collectAsStateWithLifecycle()
+
     var menuOpen by remember { mutableStateOf(false) }
+    var refreshing by remember { mutableStateOf(false) }
+    var refreshMessage by remember { mutableStateOf("") }
     var autoPending by remember { mutableStateOf(false) }
     var sawTesting by remember { mutableStateOf(false) }
     var pendingConnect by remember { mutableStateOf(false) }
-    var refreshing by remember { mutableStateOf(false) }
-    var refreshMessage by remember { mutableStateOf("") }
 
     val running = uiState.isRunning
-    val autoSwitch by mainViewModel.autoSwitchEnabled.collectAsStateWithLifecycle()
-    val notice by mainViewModel.autoSwitchNotice.collectAsStateWithLifecycle()
     val testing = uiState.isTesting
     val accent = if (running) Color(0xFF43A047) else Color(0xFF78909C)
     val canToggle = running || selected != null
 
-    // نتيجة البنج تُقرأ من التخزين بعد انتهاء الاختبار، لتظهر مباشرة.
     // نتيجة القياس تأتي في الحالة نفسها التي تعرضها الواجهة الأصلية، وتبقى حتى الانفصال.
     var lastTest by remember { mutableStateOf<ConnectionTestResult?>(null) }
     val currentStatus = uiState.status
@@ -94,7 +99,7 @@ fun IttisaliHomeScreen(
         if (!running) lastTest = null
     }
 
-    // اختيار تلقائي: بعد انتهاء اختبار الكل، يُختار الأسرع ويُتصل به مباشرة.
+    // اختيار تلقائي للتكوين: بعد انتهاء اختبار الكل، يُختار الأسرع ويُتصل به مباشرة.
     LaunchedEffect(testing) {
         if (autoPending) {
             if (testing) {
@@ -121,7 +126,7 @@ fun IttisaliHomeScreen(
         }
     }
 
-    // بعد ظهور حالة "متصل" يُجرى اختبار البنج تلقائياً.
+    // بعد ظهور حالة "متصل" يُجرى اختبار الاتصال تلقائياً.
     LaunchedEffect(running) {
         if (running) onAction(MainAction.TestCurrentServer)
     }
@@ -134,7 +139,7 @@ fun IttisaliHomeScreen(
                 .padding(start = 20.dp, end = 20.dp, top = 56.dp, bottom = 28.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            // الشريط العلوي
+            // الشريط العلوي: تحديث، الواجهة الأصلية
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Spacer(Modifier.weight(1f))
                 IconButton(
@@ -163,60 +168,115 @@ fun IttisaliHomeScreen(
             }
 
             if (refreshMessage.isNotEmpty()) {
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(6.dp))
                 Text(text = refreshMessage, fontSize = 17.sp, color = TextSecondary)
             }
 
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(10.dp))
 
-            // اختيار التكوين في أعلى الصفحة
-            Text(
-                text = "اختر تكوين",
-                fontSize = 20.sp,
-                fontWeight = FontWeight.Bold,
-                color = TextPrimary,
-                modifier = Modifier.fillMaxWidth()
-            )
-            Spacer(Modifier.height(8.dp))
-            Box(Modifier.fillMaxWidth()) {
-                OutlinedButton(
-                    onClick = { menuOpen = true },
-                    modifier = Modifier.fillMaxWidth().height(64.dp),
-                    enabled = servers.isNotEmpty(),
-                    border = BorderStroke(2.dp, Color(0xFF90A4AE)),
-                    shape = RoundedCornerShape(14.dp)
-                ) {
-                    Text(
-                        text = selected?.profile?.remarks
-                            ?: if (servers.isEmpty()) "لا توجد تكوينات" else "اختر تكويناً",
-                        fontSize = 20.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = TextPrimary
-                    )
-                }
-                DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                    servers.forEach { item ->
-                        DropdownMenuItem(
-                            text = {
-                                val state = when {
-                                    item.testDelayMillis > 0L -> "${item.testDelayMillis} ms"
-                                    item.testDelayMillis < 0L -> "فشل"
-                                    else -> "لم يُختبر"
-                                }
-                                Text("${item.profile.remarks}  —  $state", fontSize = 18.sp)
-                            },
-                            onClick = {
-                                menuOpen = false
-                                onAction(MainAction.SelectServer(item.guid))
-                            }
+            // حاوية واحدة تجمع: اختر تكوين، حقل التكوينات، اختيار تلقائي، التبديل التلقائي
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(Color(0xFF161B22))
+                    .padding(16.dp)
+            ) {
+                Text(
+                    text = "اختر تكوين",
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = TextPrimary,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(Modifier.height(8.dp))
+
+                Box(Modifier.fillMaxWidth()) {
+                    OutlinedButton(
+                        onClick = { menuOpen = true },
+                        modifier = Modifier.fillMaxWidth().height(64.dp),
+                        enabled = servers.isNotEmpty(),
+                        border = BorderStroke(2.dp, BoxBorder),
+                        shape = RoundedCornerShape(14.dp)
+                    ) {
+                        Text(
+                            text = selected?.profile?.remarks
+                                ?: if (servers.isEmpty()) "لا توجد تكوينات" else "اختر تكويناً",
+                            fontSize = 20.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = TextPrimary
                         )
                     }
+                    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                        servers.forEach { item ->
+                            DropdownMenuItem(
+                                text = {
+                                    val state = when {
+                                        item.testDelayMillis > 0L -> "${item.testDelayMillis} ms"
+                                        item.testDelayMillis < 0L -> "فشل"
+                                        else -> "لم يُختبر"
+                                    }
+                                    Text("${item.profile.remarks}  —  $state", fontSize = 18.sp)
+                                },
+                                onClick = {
+                                    menuOpen = false
+                                    onAction(MainAction.SelectServer(item.guid))
+                                }
+                            )
+                        }
+                    }
+                }
+
+                Spacer(Modifier.height(12.dp))
+
+                // اختيار تلقائي: زر بارز بلون مختلف، على الجهة اليسرى تحت حقل التكوين
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    Button(
+                        onClick = {
+                            if (!testing) {
+                                autoPending = true
+                                sawTesting = false
+                                onAction(MainAction.TestRealAllServers)
+                            }
+                        },
+                        enabled = !testing && servers.isNotEmpty(),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = AutoButton,
+                            contentColor = Color.White,
+                            disabledContainerColor = Color(0xFF37474F),
+                            disabledContentColor = TextHint
+                        ),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Text("اختيار تلقائي للتكوين", fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+
+                Spacer(Modifier.height(12.dp))
+
+                // التبديل التلقائي: معطّل قبل الاتصال، ويعمل بعده
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            text = "تبديل تلقائي للتكوين",
+                            fontSize = 17.sp,
+                            color = if (running) TextPrimary else TextHint
+                        )
+                        if (!running) {
+                            Text(text = "يعمل بعد الاتصال", fontSize = 14.sp, color = TextHint)
+                        }
+                    }
+                    Switch(
+                        checked = autoSwitch,
+                        onCheckedChange = { mainViewModel.setAutoSwitchEnabled(it) },
+                        enabled = running
+                    )
                 }
             }
 
-            Spacer(Modifier.weight(1f))
+            Spacer(Modifier.height(24.dp))
 
-            // زر الاتصال
+            // زر الاتصال (أصغر، ومرفوع إلى الأعلى)
             Box(
                 modifier = Modifier
                     .size(150.dp)
@@ -233,9 +293,8 @@ fun IttisaliHomeScreen(
                 )
             }
 
-            Spacer(Modifier.height(18.dp))
+            Spacer(Modifier.height(14.dp))
 
-            // الحالة
             Text(
                 text = if (running) "متصل" else "غير متصل",
                 fontSize = 24.sp,
@@ -243,33 +302,17 @@ fun IttisaliHomeScreen(
                 color = if (running) Color(0xFF81C784) else TextSecondary
             )
 
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(10.dp))
 
-            // زر اختبار البنج تحت الحالة
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                OutlinedButton(
-                    onClick = { onAction(MainAction.TestCurrentServer) },
-                    enabled = running && !testing
-                ) {
-                    Text("اختبار الاتصال", fontSize = 18.sp, color = TextPrimary)
-                }
-                OutlinedButton(
-                    onClick = {
-                        if (!testing) {
-                            autoPending = true
-                            sawTesting = false
-                            onAction(MainAction.TestRealAllServers)
-                        }
-                    },
-                    enabled = !testing && servers.isNotEmpty()
-                ) {
-                    Text("اختيار تلقائي", fontSize = 18.sp, color = TextPrimary)
-                }
+            OutlinedButton(
+                onClick = { onAction(MainAction.TestCurrentServer) },
+                enabled = running && !testing
+            ) {
+                Text("اختبار الاتصال", fontSize = 18.sp, color = TextPrimary)
             }
 
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(10.dp))
 
-            // نتيجة الاختبار
             val pingText = when {
                 testing -> "جاري اختبار سرعة الاتصال..."
                 running && (lastTest?.delayMillis ?: 0L) > 0L -> "البنج: ${lastTest?.delayMillis} ms"
@@ -278,22 +321,6 @@ fun IttisaliHomeScreen(
             }
             if (pingText.isNotEmpty()) {
                 Text(text = pingText, fontSize = 20.sp, fontWeight = FontWeight.Medium, color = TextPrimary)
-            }
-
-            Spacer(Modifier.height(12.dp))
-
-            // مفتاح التبديل التلقائي (مطفأ افتراضياً)
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = "تبديل تلقائي (واي فاي ↔ بيانات)",
-                    fontSize = 17.sp,
-                    color = TextPrimary,
-                    modifier = Modifier.weight(1f)
-                )
-                Switch(
-                    checked = autoSwitch,
-                    onCheckedChange = { mainViewModel.setAutoSwitchEnabled(it) }
-                )
             }
 
             notice?.let {
