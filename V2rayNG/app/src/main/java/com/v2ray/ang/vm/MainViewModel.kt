@@ -71,7 +71,6 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.first
 
@@ -1321,7 +1320,7 @@ class MainViewModel(
         if (!uiState.value.isRunning) return
         switchJob?.cancel()
         switchJob = viewModelScope.launch {
-            delay(4_000) // انتظار استقرار الشبكة
+            kotlinx.coroutines.delay(4_000) // انتظار استقرار الشبكة
             if (!uiState.value.isRunning) return@launch
             if (System.currentTimeMillis() - lastAutoSwitchAt < 60_000) return@launch
             lastAutoSwitchAt = System.currentTimeMillis()
@@ -1335,14 +1334,14 @@ class MainViewModel(
         testAllRealPing()
         withTimeoutOrNull(5_000) { uiState.first { it.isTesting } }
         withTimeoutOrNull(300_000) { uiState.first { !it.isTesting } }
-        delay(2_000) // تتيح للنتائج أن تُحفظ قبل القراءة
+        kotlinx.coroutines.delay(2_000) // تتيح للنتائج أن تُحفظ قبل القراءة
         val best = serversForGroup(groupId).value
             .filter { it.testDelayMillis > 0L }
             .minByOrNull { it.testDelayMillis } ?: return
         if (best.guid == before || !uiState.value.isRunning) return
         onAction(MainAction.SelectServer(best.guid))
         onAction(MainAction.ToggleService) // إيقاف الاتصال الحالي
-        delay(1_500)
+        kotlinx.coroutines.delay(1_500)
         onAction(MainAction.ToggleService) // الاتصال بالأسرع
         _autoSwitchNotice.value = "تم التبديل تلقائياً إلى ${best.profile.remarks} (${best.testDelayMillis} ms)"
     }
