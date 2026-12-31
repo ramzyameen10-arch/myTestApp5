@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
@@ -56,6 +55,7 @@ private val TextSecondary = Color(0xFFB0BEC5)
 private val TextHint = Color(0xFF78909C)
 private val BoxBorder = Color(0xFF90A4AE)
 private val AutoButton = Color(0xFF1E88E5)
+private val PanelBg = Color(0xFF161B22)
 
 /**
  * واجهة "اتصالي" الرئيسية. واجهة عرض تعتمد على الـ ViewModel نفسه،
@@ -76,6 +76,9 @@ fun IttisaliHomeScreen(
     val selected = servers.firstOrNull { it.guid == uiState.selectedGuid }
     val autoSwitch by mainViewModel.autoSwitchEnabled.collectAsStateWithLifecycle()
     val notice by mainViewModel.autoSwitchNotice.collectAsStateWithLifecycle()
+    val wifiMode by mainViewModel.wifiMode.collectAsStateWithLifecycle()
+    val cellMode by mainViewModel.cellMode.collectAsStateWithLifecycle()
+    val modeOptions = servers.map { it.guid to it.profile.remarks }
 
     var menuOpen by remember { mutableStateOf(false) }
     var refreshing by remember { mutableStateOf(false) }
@@ -175,12 +178,12 @@ fun IttisaliHomeScreen(
 
             Spacer(Modifier.height(10.dp))
 
-            // حاوية واحدة تجمع: اختر تكوين، حقل التكوينات، اختيار تلقائي، التبديل التلقائي
+            // حاوية واحدة: اختر تكوين، حقل التكوينات، اختيار تلقائي، التبديل، وأوضاع الشبكة
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(18.dp))
-                    .background(Color(0xFF161B22))
+                    .background(PanelBg)
                     .padding(16.dp)
             ) {
                 Text(
@@ -230,7 +233,7 @@ fun IttisaliHomeScreen(
 
                 Spacer(Modifier.height(12.dp))
 
-                // اختيار تلقائي: زر بارز بلون مختلف، على الجهة اليسرى تحت حقل التكوين
+                // اختيار تلقائي للتكوين: زر بارز بلون مختلف، على الجهة اليسرى
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                     Button(
                         onClick = {
@@ -273,29 +276,22 @@ fun IttisaliHomeScreen(
                         enabled = running
                     )
                 }
+
+                Spacer(Modifier.height(12.dp))
+
+                // أوضاع الشبكة: تلقائي أو تكوين ثابت لكل نوع شبكة
+                NetworkModeRow("شبكة الواي فاي", wifiMode, modeOptions) {
+                    mainViewModel.setNetworkMode(1, it)
+                }
+                Spacer(Modifier.height(8.dp))
+                NetworkModeRow("البيانات", cellMode, modeOptions) {
+                    mainViewModel.setNetworkMode(2, it)
+                }
             }
 
-            Spacer(Modifier.height(24.dp))
+            Spacer(Modifier.height(16.dp))
 
-            // زر الاتصال (أصغر، ومرفوع إلى الأعلى)
-            Box(
-                modifier = Modifier
-                    .size(150.dp)
-                    .clip(CircleShape)
-                    .background(accent)
-                    .clickable(enabled = canToggle) { onAction(MainAction.ToggleService) },
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    painter = painterResource(if (running) R.drawable.ic_stop_24dp else R.drawable.ic_play_24dp),
-                    contentDescription = if (running) "قطع الاتصال" else "اتصال",
-                    tint = Color.White,
-                    modifier = Modifier.size(60.dp)
-                )
-            }
-
-            Spacer(Modifier.height(14.dp))
-
+            // نتيجة الاختبار تحت الحالة (مستقلة عن الرسائل العامة)
             Text(
                 text = if (running) "متصل" else "غير متصل",
                 fontSize = 24.sp,
@@ -303,7 +299,7 @@ fun IttisaliHomeScreen(
                 color = if (running) Color(0xFF81C784) else TextSecondary
             )
 
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(8.dp))
 
             OutlinedButton(
                 onClick = { onAction(MainAction.TestCurrentServer) },
@@ -312,7 +308,7 @@ fun IttisaliHomeScreen(
                 Text("اختبار الاتصال", fontSize = 18.sp, color = TextPrimary)
             }
 
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(8.dp))
 
             val pingText = when {
                 testing -> "جاري اختبار سرعة الاتصال..."
@@ -324,12 +320,76 @@ fun IttisaliHomeScreen(
                 Text(text = pingText, fontSize = 20.sp, fontWeight = FontWeight.Medium, color = TextPrimary)
             }
 
+            Spacer(Modifier.weight(1f))
+
+            // الرسائل العامة في مربع منفصل
             notice?.let {
-                Spacer(Modifier.height(8.dp))
-                Text(text = it, fontSize = 16.sp, color = TextSecondary)
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(PanelBg)
+                        .padding(12.dp)
+                ) {
+                    Text(text = it, fontSize = 16.sp, color = TextSecondary)
+                }
+                Spacer(Modifier.height(12.dp))
             }
 
-            Spacer(Modifier.weight(1f))
+            // زر الاتصال في أسفل الشاشة، بحجم أصغر
+            Box(
+                modifier = Modifier
+                    .size(110.dp)
+                    .clip(CircleShape)
+                    .background(accent)
+                    .clickable(enabled = canToggle) { onAction(MainAction.ToggleService) },
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    painter = painterResource(if (running) R.drawable.ic_stop_24dp else R.drawable.ic_play_24dp),
+                    contentDescription = if (running) "قطع الاتصال" else "اتصال",
+                    tint = Color.White,
+                    modifier = Modifier.size(48.dp)
+                )
+            }
+        }
+    }
+}
+
+/** صف اختيار وضع نوع الشبكة: تلقائي أو تكوين ثابت من القائمة. */
+@Composable
+private fun NetworkModeRow(
+    label: String,
+    value: String,
+    options: List<Pair<String, String>>,
+    onPick: (String) -> Unit,
+) {
+    var open by remember { mutableStateOf(false) }
+    val shown = if (value == "auto") "تلقائي" else options.firstOrNull { it.first == value }?.second ?: "تلقائي"
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, fontSize = 16.sp, color = TextSecondary, modifier = Modifier.weight(1f))
+        Box {
+            OutlinedButton(onClick = { open = true }) {
+                Text(shown, fontSize = 16.sp, color = TextPrimary)
+            }
+            DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+                DropdownMenuItem(
+                    text = { Text("تلقائي", fontSize = 16.sp) },
+                    onClick = {
+                        open = false
+                        onPick("auto")
+                    }
+                )
+                options.forEach { (guid, name) ->
+                    DropdownMenuItem(
+                        text = { Text(name, fontSize = 16.sp) },
+                        onClick = {
+                            open = false
+                            onPick(guid)
+                        }
+                    )
+                }
+            }
         }
     }
 }

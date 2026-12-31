@@ -73,6 +73,7 @@ import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.distinctUntilChanged
 
 internal fun locateProfileGroupId(subscriptionId: String, groups: List<GroupMapItem>): String? {
     // A blank ID in an imported profile means Default; a blank UI group ID means All.
@@ -1130,6 +1131,11 @@ class MainViewModel(
     }
 
     private fun syncSubscriptions() {
+        viewModelScope.launch {
+            uiState.map { it.isRunning }.distinctUntilChanged().collect { running ->
+                if (running) startPingWatch() else stopPingWatch()
+            }
+        }
         if (_autoSwitchEnabled.value) startNetworkWatch()
         ensureDefaultSubscription()
         SubscriptionUpdater.sync(app)
@@ -1262,6 +1268,82 @@ class MainViewModel(
     private var switchRunning = false
     private var changedDuringRun = false
 
+    // وضع كل نوع شبكة: "auto" = تلقائي، أو معرّف تكوين ثابت
+    private val wifiModeKey = "ittisali_mode_wifi"
+    private val cellModeKey = "ittisali_mode_cell"
+    private val _wifiMode = MutableStateFlow(MmkvManager.decodeSettingsString(wifiModeKey, "auto") ?: "auto")
+    val wifiMode: StateFlow<String> = _wifiMode.asStateFlow()
+    private val _cellMode = MutableStateFlow(MmkvManager.decodeSettingsString(cellModeKey, "auto") ?: "auto")
+    val cellMode: StateFlow<String> = _cellMode.asStateFlow()
+
+    fun setNetworkMode(transport: Int, value: String) {
+        if (transport == 1) {
+            MmkvManager.encodeSettings(wifiModeKey, value)
+            _wifiMode.value = value
+        } else {
+            MmkvManager.encodeSettings(cellModeKey, value)
+            _cellMode.value = value
+        }
+    }
+
+    private fun fixedGuidFor(transport: Int): String? {
+        val v = if (transport == 1) _wifiMode.value else _cellMode.value
+        return v.takeIf { it.isNotEmpty() && it != "auto" }
+    }
+
+    private fun scheduleFixedSwitch(guid: String) {
+        switchJob?.cancel()
+        switchJob = viewModelScope.launch {
+            waitStable(4_000)
+            if (!uiState.value.isRunning || uiState.value.selectedGuid == guid) return@launch
+            onAction(MainAction.SelectServer(guid))
+            onAction(MainAction.ToggleService)
+            kotlinx.coroutines.delay(1_500)
+            onAction(MainAction.ToggleService)
+            _autoSwitchNotice.value = "تم الاتصال بالتكوين المحدد لهذه الشبكة"
+        }
+    }
+
+    // مراقبة الانقطاع: اختبار كل 3 دقائق أثناء الاتصال، وتنبيه عند فشل متواصل لدقيقتين
+    private var pingWatchJob: Job? = null
+    private var outageSince = 0L
+    private var outageAlarmed = false
+
+    private fun startPingWatch() {
+        pingWatchJob?.cancel()
+        outageSince = 0L
+        outageAlarmed = false
+        pingWatchJob = viewModelScope.launch {
+            while (uiState.value.isRunning) {
+                kotlinx.coroutines.delay(180_000)
+                if (!uiState.value.isRunning) break
+                if (uiState.value.isTesting || switchRunning) continue
+                testCurrentServerRealPing()
+                withTimeoutOrNull(5_000) { uiState.first { it.isTesting } }
+                withTimeoutOrNull(60_000) { uiState.first { !it.isTesting } }
+                kotlinx.coroutines.delay(1_000)
+                val r = (uiState.value.status as? MainStatus.ConnectionTest)?.result
+                val ok = r != null && r.errorMessage.isEmpty() && r.delayMillis > 0L
+                if (ok) {
+                    outageSince = 0L
+                    outageAlarmed = false
+                } else {
+                    if (outageSince == 0L) outageSince = System.currentTimeMillis()
+                    if (!outageAlarmed && System.currentTimeMillis() - outageSince >= 120_000) {
+                        outageAlarmed = true
+                        _autoSwitchNotice.value = "انقطع الإنترنت عبر الاتصال الحالي"
+                        playAlarmTone()
+                    }
+                }
+            }
+        }
+    }
+
+    private fun stopPingWatch() {
+        pingWatchJob?.cancel()
+        pingWatchJob = null
+    }
+
     fun setAutoSwitchEnabled(enabled: Boolean) {
         MmkvManager.encodeSettings(autoSwitchKey, if (enabled) "1" else "0")
         _autoSwitchEnabled.value = enabled
@@ -1320,6 +1402,11 @@ class MainViewModel(
         // تغيّر فعلي بين الواي فاي والبيانات فقط
         if (previous == 0 || previous == t) return
         lastNetworkChangeAt = System.currentTimeMillis()
+        val fixed = fixedGuidFor(t)
+        if (fixed != null && uiState.value.isRunning) {
+            scheduleFixedSwitch(fixed)
+            return
+        }
         if (switchActive) {
             changedDuringRun = true
         } else {
