@@ -1256,8 +1256,11 @@ class MainViewModel(
     private val networkTransports = HashMap<Network, Int>() // 1 = واي فاي، 2 = بيانات
     private var activeTransport = 0
     private var switchJob: Job? = null
-    private var lastAutoSwitchAt = 0L
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
+    private var lastNetworkChangeAt = 0L
+    private var switchActive = false
+    private var switchRunning = false
+    private var changedDuringRun = false
 
     fun setAutoSwitchEnabled(enabled: Boolean) {
         MmkvManager.encodeSettings(autoSwitchKey, if (enabled) "1" else "0")
@@ -1294,6 +1297,8 @@ class MainViewModel(
 
     private fun stopNetworkWatch() {
         switchJob?.cancel()
+        switchActive = false
+        switchRunning = false
         val cb = networkCallback ?: return
         app.getSystemService(ConnectivityManager::class.java)?.unregisterNetworkCallback(cb)
         networkCallback = null
@@ -1312,38 +1317,127 @@ class MainViewModel(
         if (t == 0) return
         val previous = activeTransport
         activeTransport = t
-        // لا يُفعَّل إلا عند تغيّر فعلي بين الواي فاي والبيانات، وبعد أن تكون الحالة الأولى مسجّلة.
-        if (previous != 0 && previous != t) scheduleAutoSwitch()
+        // تغيّر فعلي بين الواي فاي والبيانات فقط
+        if (previous == 0 || previous == t) return
+        lastNetworkChangeAt = System.currentTimeMillis()
+        if (switchActive) {
+            changedDuringRun = true
+        } else {
+            scheduleAutoSwitch()
+        }
     }
 
     private fun scheduleAutoSwitch() {
-        if (!uiState.value.isRunning) return
+        if (!uiState.value.isRunning || switchActive) return
+        switchActive = true
         switchJob?.cancel()
         switchJob = viewModelScope.launch {
-            kotlinx.coroutines.delay(4_000) // انتظار استقرار الشبكة
-            if (!uiState.value.isRunning) return@launch
-            if (System.currentTimeMillis() - lastAutoSwitchAt < 60_000) return@launch
-            lastAutoSwitchAt = System.currentTimeMillis()
-            runAutoSwitchTest()
+            try {
+                waitStable(4_000) // أول تغيّر: ننتظر 4 ثوانٍ لاستقرار الشبكة
+                while (uiState.value.isRunning) {
+                    changedDuringRun = false
+                    switchRunning = true
+                    try {
+                        runAutoSwitchTest()
+                    } finally {
+                        switchRunning = false
+                    }
+                    if (!changedDuringRun) break
+                    waitStable(60_000) // تغيّرات متلاحقة: دقيقة استقرار ثم اختبار واحد
+                }
+            } finally {
+                switchActive = false
+            }
+        }
+    }
+
+    private suspend fun waitStable(ms: Long) {
+        while (System.currentTimeMillis() - lastNetworkChangeAt < ms) {
+            kotlinx.coroutines.delay(1_000)
         }
     }
 
     private suspend fun runAutoSwitchTest() {
         val groupId = defaultSubscriptionId().ifEmpty { uiState.value.selectedGroupId }
         val before = uiState.value.selectedGuid
+
+        // 1) اختبار التكوين الحالي أولاً: إن نجح يبقى كما هو
+        testCurrentServerRealPing()
+        withTimeoutOrNull(5_000) { uiState.first { it.isTesting } }
+        withTimeoutOrNull(60_000) { uiState.first { !it.isTesting } }
+        kotlinx.coroutines.delay(1_000)
+        val current = (uiState.value.status as? MainStatus.ConnectionTest)?.result
+        if (current != null && current.errorMessage.isEmpty() && current.delayMillis > 0L) {
+            _autoSwitchNotice.value = "التكوين الحالي ناجح، لم يتم التبديل"
+            return
+        }
+
+        // 2) التكوين الحالي فشل: اختبار جميع التكوينات
+        if (!uiState.value.isRunning) return
         testAllRealPing()
         withTimeoutOrNull(5_000) { uiState.first { it.isTesting } }
         withTimeoutOrNull(300_000) { uiState.first { !it.isTesting } }
-        kotlinx.coroutines.delay(2_000) // تتيح للنتائج أن تُحفظ قبل القراءة
+        kotlinx.coroutines.delay(2_000)
         val best = serversForGroup(groupId).value
             .filter { it.testDelayMillis > 0L }
-            .minByOrNull { it.testDelayMillis } ?: return
+            .minByOrNull { it.testDelayMillis }
+        if (best == null) {
+            // فشلت جميع التكوينات: يبقى التكوين الحالي محدداً، مع تنبيه صوتي
+            _autoSwitchNotice.value = "فشلت جميع التكوينات، تم الإبقاء على التكوين الحالي"
+            playAlarmTone()
+            return
+        }
         if (best.guid == before || !uiState.value.isRunning) return
         onAction(MainAction.SelectServer(best.guid))
         onAction(MainAction.ToggleService) // إيقاف الاتصال الحالي
         kotlinx.coroutines.delay(1_500)
         onAction(MainAction.ToggleService) // الاتصال بالأسرع
         _autoSwitchNotice.value = "تم التبديل تلقائياً إلى ${best.profile.remarks} (${best.testDelayMillis} ms)"
+    }
+
+    /** نغمة تنبيه مُولَّدة داخل التطبيق (دون ملف خارجي)، تُشغَّل مرة واحدة. */
+    private fun playAlarmTone() {
+        viewModelScope.launch(ioDispatcher) {
+            try {
+                val rate = 22050
+                val samples = ArrayList<Short>()
+                fun tone(freq: Double, ms: Int) {
+                    val n = rate * ms / 1000
+                    for (i in 0 until n) {
+                        val v = kotlin.math.sin(2.0 * kotlin.math.PI * freq * i / rate) * 0.6 * Short.MAX_VALUE
+                        samples.add(v.toInt().toShort())
+                    }
+                }
+                fun silence(ms: Int) {
+                    repeat(rate * ms / 1000) { samples.add(0) }
+                }
+                tone(880.0, 300); silence(150); tone(880.0, 300); silence(150); tone(660.0, 500)
+                val pcm = samples.toShortArray()
+                val track = android.media.AudioTrack.Builder()
+                    .setAudioAttributes(
+                        android.media.AudioAttributes.Builder()
+                            .setUsage(android.media.AudioAttributes.USAGE_ALARM)
+                            .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                            .build()
+                    )
+                    .setAudioFormat(
+                        android.media.AudioFormat.Builder()
+                            .setSampleRate(rate)
+                            .setEncoding(android.media.AudioFormat.ENCODING_PCM_16BIT)
+                            .setChannelMask(android.media.AudioFormat.CHANNEL_OUT_MONO)
+                            .build()
+                    )
+                    .setBufferSizeInBytes(pcm.size * 2)
+                    .setTransferMode(android.media.AudioTrack.MODE_STATIC)
+                    .build()
+                track.write(pcm, 0, pcm.size)
+                track.play()
+                kotlinx.coroutines.delay(2_500)
+                track.release()
+            } catch (e: Exception) {
+                // لا نوقف التطبيق بسبب فشل الصوت
+            }
+        }
     }
 
     class Factory(private val application: Application) : ViewModelProvider.Factory {

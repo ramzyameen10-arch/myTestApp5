@@ -111,6 +111,7 @@ fun IttisaliHomeScreen(
                 if (best == null) {
                     refreshMessage = "لا يوجد تكوين ناجح في الاختبار"
                 } else {
+                    refreshMessage = "تم اختيار التكوين الأسرع تلقائياً"
                     onAction(MainAction.SelectServer(best.guid))
                     if (running) pendingConnect = true
                     onAction(MainAction.ToggleService)
