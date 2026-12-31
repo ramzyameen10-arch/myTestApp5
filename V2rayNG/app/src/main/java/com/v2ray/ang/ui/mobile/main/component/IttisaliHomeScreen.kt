@@ -290,7 +290,7 @@ fun IttisaliHomeScreen(
                                     menuOpen = false
                                     onAction(MainAction.SelectServer(item.guid))
                                     // تغيير التكوين أثناء الاتصال يعيد تشغيل الخدمة بالتكوين الجديد
-                                    if (running) onAction(MainAction.RestartService)
+                                    if (running) mainViewModel.restartSafely()
                                 }
                             )
                         }

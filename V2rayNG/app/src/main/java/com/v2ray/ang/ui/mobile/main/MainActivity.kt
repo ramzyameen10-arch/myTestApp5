@@ -48,6 +48,7 @@ import com.v2ray.ang.util.Base64Util
 import com.v2ray.ang.util.LogUtil
 import com.v2ray.ang.util.Utils
 import com.v2ray.ang.vm.MainViewModel
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
@@ -130,6 +131,7 @@ open class MainActivity : HelperBaseComponentActivity() {
         onNavigate: (MainDestination) -> Unit
     ) {
         var showClassic by rememberSaveable { mutableStateOf(false) }
+        SideEffect { mainViewModel.serviceActionHandler = { handleMainAction(it) } }
         if (showClassic) {
             BackHandler { showClassic = false }
             MainScreen(mainViewModel, onAction, onNavigate)

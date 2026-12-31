@@ -1299,7 +1299,7 @@ class MainViewModel(
             waitStable(4_000)
             if (!uiState.value.isRunning || uiState.value.selectedGuid == guid) return@launch
             onAction(MainAction.SelectServer(guid))
-            onAction(MainAction.RestartService)
+            restartServiceSafely()
             _autoSwitchNotice.value = "تم الاتصال بالتكوين المحدد لهذه الشبكة"
         }
     }
@@ -1333,11 +1333,31 @@ class MainViewModel(
                         outageAlarmed = true
                         _autoSwitchNotice.value = "انقطع الإنترنت عبر الاتصال الحالي"
                         playAlarmTone()
-                        onAction(MainAction.RestartService)
+                        restartServiceSafely()
                     }
                 }
             }
         }
+    }
+
+    /** يسجّله النشاط الرئيسي لتنفيذ أوامر الخدمة (تشغيل/إيقاف)، لأن هذه الأوامر لا تُنفَّذ داخل الـ ViewModel. */
+    var serviceActionHandler: ((MainAction) -> Unit)? = null
+
+    private fun requestService(action: MainAction) {
+        serviceActionHandler?.invoke(action)
+    }
+
+    /** إيقاف الخدمة، ثم انتظار توقفها الفعلي، ثم تشغيلها بالتكوين المحدد. */
+    private suspend fun restartServiceSafely() {
+        if (!uiState.value.isRunning) return
+        requestService(MainAction.ToggleService)
+        withTimeoutOrNull(15_000) { uiState.first { !it.isRunning } }
+        kotlinx.coroutines.delay(800)
+        if (!uiState.value.isRunning) requestService(MainAction.ToggleService)
+    }
+
+    fun restartSafely() {
+        viewModelScope.launch { restartServiceSafely() }
     }
 
     fun clearNotice() {
@@ -1482,7 +1502,7 @@ class MainViewModel(
         }
         if (best.guid == before || !uiState.value.isRunning) return
         onAction(MainAction.SelectServer(best.guid))
-        onAction(MainAction.RestartService) // إعادة الاتصال بالتكوين الجديد
+        restartServiceSafely() // إعادة الاتصال بالتكوين الجديد
         _autoSwitchNotice.value = "تم التبديل تلقائياً إلى ${best.profile.remarks} (${best.testDelayMillis} ms)"
     }
 
