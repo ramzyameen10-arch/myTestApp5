@@ -1,8 +1,10 @@
 package com.v2ray.ang.ui.mobile.main.component
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
@@ -21,7 +24,6 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -48,6 +50,7 @@ import com.v2ray.ang.dto.ConnectionTestResult
 import com.v2ray.ang.ui.mobile.main.MainAction
 import com.v2ray.ang.ui.mobile.main.MainStatus
 import com.v2ray.ang.vm.MainViewModel
+import kotlinx.coroutines.delay
 
 private val DarkBg = Color(0xFF0E1116)
 private val TextPrimary = Color(0xFFFFFFFF)
@@ -56,11 +59,14 @@ private val TextHint = Color(0xFF78909C)
 private val BoxBorder = Color(0xFF90A4AE)
 private val AutoButton = Color(0xFF1E88E5)
 private val PanelBg = Color(0xFF161B22)
+private val GreenDot = Color(0xFF43A047)
+private val GreyDot = Color(0xFF455A64)
 
 /**
  * واجهة "اتصالي" الرئيسية. واجهة عرض تعتمد على الـ ViewModel نفسه،
  * فكل تفاعل فيها ينفّذ الإجراء نفسه في الواجهة الأصلية.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun IttisaliHomeScreen(
     mainViewModel: MainViewModel,
@@ -78,6 +84,7 @@ fun IttisaliHomeScreen(
     val notice by mainViewModel.autoSwitchNotice.collectAsStateWithLifecycle()
     val wifiMode by mainViewModel.wifiMode.collectAsStateWithLifecycle()
     val cellMode by mainViewModel.cellMode.collectAsStateWithLifecycle()
+    val networkType by mainViewModel.activeNetworkType.collectAsStateWithLifecycle()
     val modeOptions = servers.map { it.guid to it.profile.remarks }
 
     var menuOpen by remember { mutableStateOf(false) }
@@ -86,6 +93,7 @@ fun IttisaliHomeScreen(
     var autoPending by remember { mutableStateOf(false) }
     var sawTesting by remember { mutableStateOf(false) }
     var pendingConnect by remember { mutableStateOf(false) }
+    var showAutoTip by remember { mutableStateOf(false) }
 
     val running = uiState.isRunning
     val testing = uiState.isTesting
@@ -100,6 +108,37 @@ fun IttisaliHomeScreen(
     }
     LaunchedEffect(running) {
         if (!running) lastTest = null
+    }
+
+    // نتيجة الاختبار تظهر داخل زر "اختبار الاتصال" لمدة دقيقة ثم يعود الزر لحالته.
+    var resultUntil by remember { mutableStateOf(0L) }
+    var now by remember { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(lastTest) {
+        if (lastTest != null) resultUntil = System.currentTimeMillis() + 60_000
+    }
+    LaunchedEffect(resultUntil) {
+        while (System.currentTimeMillis() < resultUntil) {
+            now = System.currentTimeMillis()
+            delay(1_000)
+        }
+        now = System.currentTimeMillis()
+    }
+    val resultActive = now < resultUntil && lastTest != null
+
+    // الرسالة العامة الواحدة أعلى الشاشة، وتختفي بعد مدة قصيرة.
+    val banner = if (refreshMessage.isNotEmpty()) refreshMessage else notice.orEmpty()
+    LaunchedEffect(banner) {
+        if (banner.isNotEmpty()) {
+            delay(4_000)
+            if (!refreshing) refreshMessage = ""
+            mainViewModel.clearNotice()
+        }
+    }
+    LaunchedEffect(showAutoTip) {
+        if (showAutoTip) {
+            delay(2_000)
+            showAutoTip = false
+        }
     }
 
     // اختيار تلقائي للتكوين: بعد انتهاء اختبار الكل، يُختار الأسرع ويُتصل به مباشرة.
@@ -140,45 +179,23 @@ fun IttisaliHomeScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .background(DarkBg)
-                .padding(start = 20.dp, end = 20.dp, top = 56.dp, bottom = 28.dp),
+                .padding(start = 20.dp, end = 20.dp, top = 40.dp, bottom = 48.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            // الشريط العلوي: تحديث، الواجهة الأصلية
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Spacer(Modifier.weight(1f))
-                IconButton(
-                    onClick = {
-                        if (!refreshing) {
-                            refreshing = true
-                            refreshMessage = "جاري تحديث التكوينات..."
-                            mainViewModel.refreshDefaultSubscription { msg ->
-                                refreshing = false
-                                refreshMessage = msg
-                            }
-                        }
-                    },
-                    modifier = Modifier.size(52.dp)
+            if (banner.isNotEmpty()) {
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(PanelBg)
+                        .padding(12.dp)
                 ) {
-                    Text("↻", fontSize = 30.sp, color = TextPrimary)
+                    Text(text = banner, fontSize = 16.sp, color = TextSecondary)
                 }
-                IconButton(onClick = onOpenClassic, modifier = Modifier.size(52.dp)) {
-                    Icon(
-                        painter = painterResource(R.drawable.ic_settings_24dp),
-                        contentDescription = "الواجهة الرئيسية",
-                        tint = TextPrimary,
-                        modifier = Modifier.size(32.dp)
-                    )
-                }
+                Spacer(Modifier.height(10.dp))
             }
 
-            if (refreshMessage.isNotEmpty()) {
-                Spacer(Modifier.height(6.dp))
-                Text(text = refreshMessage, fontSize = 17.sp, color = TextSecondary)
-            }
-
-            Spacer(Modifier.height(10.dp))
-
-            // حاوية واحدة: اختر تكوين، حقل التكوينات، اختيار تلقائي، التبديل، وأوضاع الشبكة
+            // حاوية واحدة: اختر تكوين، أيقونات التحديث والاختيار التلقائي والإعدادات، وأوضاع الشبكة
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -186,19 +203,66 @@ fun IttisaliHomeScreen(
                     .background(PanelBg)
                     .padding(16.dp)
             ) {
-                Text(
-                    text = "اختر تكوين",
-                    fontSize = 20.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = TextPrimary,
-                    modifier = Modifier.fillMaxWidth()
-                )
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = "اختر تكوين:",
+                        fontSize = 20.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = TextPrimary,
+                        modifier = Modifier.weight(1f)
+                    )
+                    IconButton(onClick = onOpenClassic, modifier = Modifier.size(44.dp)) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_settings_24dp),
+                            contentDescription = "الواجهة الرئيسية",
+                            tint = TextPrimary,
+                            modifier = Modifier.size(26.dp)
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(CircleShape)
+                            .combinedClickable(
+                                onClick = {
+                                    if (!testing) {
+                                        autoPending = true
+                                        sawTesting = false
+                                        onAction(MainAction.TestRealAllServers)
+                                    }
+                                },
+                                onLongClick = { showAutoTip = true }
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text("⚡", fontSize = 22.sp, color = if (servers.isNotEmpty()) AutoButton else TextHint)
+                    }
+                    IconButton(
+                        onClick = {
+                            if (!refreshing) {
+                                refreshing = true
+                                refreshMessage = "جاري تحديث التكوينات..."
+                                mainViewModel.refreshDefaultSubscription { msg ->
+                                    refreshing = false
+                                    refreshMessage = msg
+                                }
+                            }
+                        },
+                        modifier = Modifier.size(44.dp)
+                    ) {
+                        Text("↻", fontSize = 26.sp, color = TextPrimary)
+                    }
+                }
+                if (showAutoTip) {
+                    Text(text = "اختيار تلقائي للتكوين", fontSize = 14.sp, color = AutoButton)
+                }
+
                 Spacer(Modifier.height(8.dp))
 
                 Box(Modifier.fillMaxWidth()) {
                     OutlinedButton(
                         onClick = { menuOpen = true },
-                        modifier = Modifier.fillMaxWidth().height(64.dp),
+                        modifier = Modifier.fillMaxWidth().height(60.dp),
                         enabled = servers.isNotEmpty(),
                         border = BorderStroke(2.dp, BoxBorder),
                         shape = RoundedCornerShape(14.dp)
@@ -225,34 +289,11 @@ fun IttisaliHomeScreen(
                                 onClick = {
                                     menuOpen = false
                                     onAction(MainAction.SelectServer(item.guid))
+                                    // تغيير التكوين أثناء الاتصال يعيد تشغيل الخدمة بالتكوين الجديد
+                                    if (running) onAction(MainAction.RestartService)
                                 }
                             )
                         }
-                    }
-                }
-
-                Spacer(Modifier.height(12.dp))
-
-                // اختيار تلقائي للتكوين: زر بارز بلون مختلف، على الجهة اليسرى
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    Button(
-                        onClick = {
-                            if (!testing) {
-                                autoPending = true
-                                sawTesting = false
-                                onAction(MainAction.TestRealAllServers)
-                            }
-                        },
-                        enabled = !testing && servers.isNotEmpty(),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = AutoButton,
-                            contentColor = Color.White,
-                            disabledContainerColor = Color(0xFF37474F),
-                            disabledContentColor = TextHint
-                        ),
-                        shape = RoundedCornerShape(12.dp)
-                    ) {
-                        Text("اختيار تلقائي للتكوين", fontSize = 17.sp, fontWeight = FontWeight.Bold)
                     }
                 }
 
@@ -279,94 +320,77 @@ fun IttisaliHomeScreen(
 
                 Spacer(Modifier.height(12.dp))
 
-                // أوضاع الشبكة: تلقائي أو تكوين ثابت لكل نوع شبكة
-                NetworkModeRow("شبكة الواي فاي", wifiMode, modeOptions) {
+                NetworkModeRow("شبكة الواي فاي", wifiMode, modeOptions, networkType == 1) {
                     mainViewModel.setNetworkMode(1, it)
                 }
                 Spacer(Modifier.height(8.dp))
-                NetworkModeRow("البيانات", cellMode, modeOptions) {
+                NetworkModeRow("البيانات", cellMode, modeOptions, networkType == 2) {
                     mainViewModel.setNetworkMode(2, it)
                 }
             }
 
-            Spacer(Modifier.height(16.dp))
-
-            // نتيجة الاختبار تحت الحالة (مستقلة عن الرسائل العامة)
-            Text(
-                text = if (running) "متصل" else "غير متصل",
-                fontSize = 24.sp,
-                fontWeight = FontWeight.Bold,
-                color = if (running) Color(0xFF81C784) else TextSecondary
-            )
-
-            Spacer(Modifier.height(8.dp))
-
-            OutlinedButton(
-                onClick = { onAction(MainAction.TestCurrentServer) },
-                enabled = running && !testing
-            ) {
-                Text("اختبار الاتصال", fontSize = 18.sp, color = TextPrimary)
-            }
-
-            Spacer(Modifier.height(8.dp))
-
-            val pingText = when {
-                testing -> "جاري اختبار سرعة الاتصال..."
-                running && (lastTest?.delayMillis ?: 0L) > 0L -> "البنج: ${lastTest?.delayMillis} ms"
-                running && lastTest?.errorMessage?.isNotEmpty() == true -> "فشل اختبار الاتصال"
-                else -> ""
-            }
-            if (pingText.isNotEmpty()) {
-                Text(text = pingText, fontSize = 20.sp, fontWeight = FontWeight.Medium, color = TextPrimary)
-            }
-
             Spacer(Modifier.weight(1f))
 
-            // الرسائل العامة في مربع منفصل
-            notice?.let {
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(PanelBg)
-                        .padding(12.dp)
-                ) {
-                    Text(text = it, fontSize = 16.sp, color = TextSecondary)
-                }
-                Spacer(Modifier.height(12.dp))
-            }
-
-            // زر الاتصال في أسفل الشاشة، بحجم أصغر
-            Box(
-                modifier = Modifier
-                    .size(110.dp)
-                    .clip(CircleShape)
-                    .background(accent)
-                    .clickable(enabled = canToggle) { onAction(MainAction.ToggleService) },
-                contentAlignment = Alignment.Center
+            // اختبار الاتصال على اليمين، وزر الاتصال على اليسار، مرفوعان عن الحافة السفلية
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(
-                    painter = painterResource(if (running) R.drawable.ic_stop_24dp else R.drawable.ic_play_24dp),
-                    contentDescription = if (running) "قطع الاتصال" else "اتصال",
-                    tint = Color.White,
-                    modifier = Modifier.size(48.dp)
-                )
+                val testLabel = when {
+                    testing -> "جاري الاختبار..."
+                    resultActive && (lastTest?.delayMillis ?: 0L) > 0L -> "البنج: ${lastTest?.delayMillis} ms"
+                    resultActive && lastTest?.errorMessage?.isNotEmpty() == true -> "فشل الاختبار"
+                    else -> "اختبار الاتصال"
+                }
+                OutlinedButton(
+                    onClick = { onAction(MainAction.TestCurrentServer) },
+                    enabled = running && !testing,
+                    border = BorderStroke(1.dp, BoxBorder),
+                    shape = RoundedCornerShape(10.dp)
+                ) {
+                    Text(testLabel, fontSize = 16.sp, color = TextPrimary)
+                }
+
+                Box(
+                    modifier = Modifier
+                        .size(100.dp)
+                        .clip(CircleShape)
+                        .background(accent)
+                        .clickable(enabled = canToggle) { onAction(MainAction.ToggleService) },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        painter = painterResource(if (running) R.drawable.ic_stop_24dp else R.drawable.ic_play_24dp),
+                        contentDescription = if (running) "قطع الاتصال" else "اتصال",
+                        tint = Color.White,
+                        modifier = Modifier.size(46.dp)
+                    )
+                }
             }
         }
     }
 }
 
-/** صف اختيار وضع نوع الشبكة: تلقائي أو تكوين ثابت من القائمة. */
+/** صف اختيار وضع نوع الشبكة: تلقائي أو تكوين ثابت، مع مؤشر أخضر على النوع المتصل حالياً. */
 @Composable
 private fun NetworkModeRow(
     label: String,
     value: String,
     options: List<Pair<String, String>>,
+    active: Boolean,
     onPick: (String) -> Unit,
 ) {
     var open by remember { mutableStateOf(false) }
     val shown = if (value == "auto") "تلقائي" else options.firstOrNull { it.first == value }?.second ?: "تلقائي"
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Box(
+            Modifier
+                .size(10.dp)
+                .clip(CircleShape)
+                .background(if (active) GreenDot else GreyDot)
+        )
+        Spacer(Modifier.width(8.dp))
         Text(label, fontSize = 16.sp, color = TextSecondary, modifier = Modifier.weight(1f))
         Box {
             OutlinedButton(onClick = { open = true }) {

@@ -1136,7 +1136,7 @@ class MainViewModel(
                 if (running) startPingWatch() else stopPingWatch()
             }
         }
-        if (_autoSwitchEnabled.value) startNetworkWatch()
+        startNetworkWatch()
         ensureDefaultSubscription()
         SubscriptionUpdater.sync(app)
         viewModelScope.launch(Dispatchers.IO) {
@@ -1260,6 +1260,8 @@ class MainViewModel(
     val autoSwitchNotice: StateFlow<String?> = _autoSwitchNotice.asStateFlow()
 
     private val networkTransports = HashMap<Network, Int>() // 1 = واي فاي، 2 = بيانات
+    private val _activeNetworkType = MutableStateFlow(0)
+    val activeNetworkType: StateFlow<Int> = _activeNetworkType.asStateFlow()
     private var activeTransport = 0
     private var switchJob: Job? = null
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
@@ -1297,9 +1299,7 @@ class MainViewModel(
             waitStable(4_000)
             if (!uiState.value.isRunning || uiState.value.selectedGuid == guid) return@launch
             onAction(MainAction.SelectServer(guid))
-            onAction(MainAction.ToggleService)
-            kotlinx.coroutines.delay(1_500)
-            onAction(MainAction.ToggleService)
+            onAction(MainAction.RestartService)
             _autoSwitchNotice.value = "تم الاتصال بالتكوين المحدد لهذه الشبكة"
         }
     }
@@ -1333,10 +1333,15 @@ class MainViewModel(
                         outageAlarmed = true
                         _autoSwitchNotice.value = "انقطع الإنترنت عبر الاتصال الحالي"
                         playAlarmTone()
+                        onAction(MainAction.RestartService)
                     }
                 }
             }
         }
+    }
+
+    fun clearNotice() {
+        _autoSwitchNotice.value = null
     }
 
     private fun stopPingWatch() {
@@ -1347,7 +1352,6 @@ class MainViewModel(
     fun setAutoSwitchEnabled(enabled: Boolean) {
         MmkvManager.encodeSettings(autoSwitchKey, if (enabled) "1" else "0")
         _autoSwitchEnabled.value = enabled
-        if (enabled) startNetworkWatch() else stopNetworkWatch()
     }
 
     private fun startNetworkWatch() {
@@ -1396,9 +1400,11 @@ class MainViewModel(
 
     private fun onNetworkStateChanged() {
         val t = currentTransport()
+        _activeNetworkType.value = t
         if (t == 0) return
         val previous = activeTransport
         activeTransport = t
+        if (!_autoSwitchEnabled.value) return
         // تغيّر فعلي بين الواي فاي والبيانات فقط
         if (previous == 0 || previous == t) return
         lastNetworkChangeAt = System.currentTimeMillis()
@@ -1476,9 +1482,7 @@ class MainViewModel(
         }
         if (best.guid == before || !uiState.value.isRunning) return
         onAction(MainAction.SelectServer(best.guid))
-        onAction(MainAction.ToggleService) // إيقاف الاتصال الحالي
-        kotlinx.coroutines.delay(1_500)
-        onAction(MainAction.ToggleService) // الاتصال بالأسرع
+        onAction(MainAction.RestartService) // إعادة الاتصال بالتكوين الجديد
         _autoSwitchNotice.value = "تم التبديل تلقائياً إلى ${best.profile.remarks} (${best.testDelayMillis} ms)"
     }
 
