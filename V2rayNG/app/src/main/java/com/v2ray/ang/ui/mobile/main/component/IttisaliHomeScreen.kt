@@ -90,9 +90,6 @@ fun IttisaliHomeScreen(
     var menuOpen by remember { mutableStateOf(false) }
     var refreshing by remember { mutableStateOf(false) }
     var refreshMessage by remember { mutableStateOf("") }
-    var autoPending by remember { mutableStateOf(false) }
-    var sawTesting by remember { mutableStateOf(false) }
-    var pendingConnect by remember { mutableStateOf(false) }
     var showAutoTip by remember { mutableStateOf(false) }
 
     val running = uiState.isRunning
@@ -138,34 +135,6 @@ fun IttisaliHomeScreen(
         if (showAutoTip) {
             delay(2_000)
             showAutoTip = false
-        }
-    }
-
-    // اختيار تلقائي للتكوين: بعد انتهاء اختبار الكل، يُختار الأسرع ويُتصل به مباشرة.
-    LaunchedEffect(testing) {
-        if (autoPending) {
-            if (testing) {
-                sawTesting = true
-            } else if (sawTesting) {
-                autoPending = false
-                sawTesting = false
-                val best = servers.filter { it.testDelayMillis > 0L }.minByOrNull { it.testDelayMillis }
-                if (best == null) {
-                    refreshMessage = "لا يوجد تكوين ناجح في الاختبار"
-                } else {
-                    refreshMessage = "تم اختيار التكوين الأسرع تلقائياً"
-                    onAction(MainAction.SelectServer(best.guid))
-                    if (running) pendingConnect = true
-                    onAction(MainAction.ToggleService)
-                }
-            }
-        }
-    }
-    // إذا كان متصلاً بتكوين آخر: يتوقف أولاً ثم يتصل بالأسرع.
-    LaunchedEffect(running, pendingConnect) {
-        if (pendingConnect && !running) {
-            pendingConnect = false
-            onAction(MainAction.ToggleService)
         }
     }
 
@@ -224,13 +193,7 @@ fun IttisaliHomeScreen(
                             .size(44.dp)
                             .clip(CircleShape)
                             .combinedClickable(
-                                onClick = {
-                                    if (!testing) {
-                                        autoPending = true
-                                        sawTesting = false
-                                        onAction(MainAction.TestRealAllServers)
-                                    }
-                                },
+                                onClick = { mainViewModel.autoSelectFirstSuccess() },
                                 onLongClick = { showAutoTip = true }
                             ),
                         contentAlignment = Alignment.Center

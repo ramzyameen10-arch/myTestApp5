@@ -1360,6 +1360,51 @@ class MainViewModel(
         viewModelScope.launch { restartServiceSafely() }
     }
 
+    /**
+     * يجرّب التكوينات بالترتيب، ويتوقف عند أول تكوين ينجح في الاتصال، ويبقى متصلاً به.
+     * يتجاهل التكوين الذي استُثني (مثلاً الحالي الذي فشل سابقاً).
+     */
+    private suspend fun connectFirstSuccessful(excludeGuid: String?): Boolean {
+        val groupId = defaultSubscriptionId().ifEmpty { uiState.value.selectedGroupId }
+        val candidates = serversForGroup(groupId).value.map { it.guid }.filter { it != excludeGuid }
+        for (guid in candidates) {
+            updateSelectedGuid(guid)
+            if (uiState.value.isRunning) {
+                restartServiceSafely()
+            } else {
+                requestService(MainAction.ToggleService)
+            }
+            val up = withTimeoutOrNull(20_000) { uiState.first { it.isRunning } } != null
+            if (!up) continue
+            kotlinx.coroutines.delay(1_500)
+            val before = uiState.value.status
+            testCurrentServerRealPing()
+            withTimeoutOrNull(60_000) {
+                uiState.first { it.status !== before && it.status is MainStatus.ConnectionTest }
+            }
+            val r = (uiState.value.status as? MainStatus.ConnectionTest)?.result
+            if (r != null && r.errorMessage.isEmpty() && r.delayMillis > 0L) return true
+        }
+        return false
+    }
+
+    /** الاختيار التلقائي من الواجهة: يتصل بأول تكوين ينجح. */
+    fun autoSelectFirstSuccess() {
+        viewModelScope.launch {
+            val original = uiState.value.selectedGuid
+            val wasRunning = uiState.value.isRunning
+            val ok = connectFirstSuccessful(excludeGuid = null)
+            if (ok) {
+                _autoSwitchNotice.value = "تم الاتصال بأول تكوين ناجح"
+            } else {
+                _autoSwitchNotice.value = "فشلت جميع التكوينات"
+                playAlarmTone()
+                if (!wasRunning && uiState.value.isRunning) requestService(MainAction.ToggleService)
+                original?.let { updateSelectedGuid(it) }
+            }
+        }
+    }
+
     fun clearNotice() {
         _autoSwitchNotice.value = null
     }
@@ -1485,25 +1530,18 @@ class MainViewModel(
             return
         }
 
-        // 2) التكوين الحالي فشل: اختبار جميع التكوينات
+        // 2) التكوين الحالي فشل: الاتصال بأول تكوين ناجح
         if (!uiState.value.isRunning) return
-        testAllRealPing()
-        withTimeoutOrNull(5_000) { uiState.first { it.isTesting } }
-        withTimeoutOrNull(300_000) { uiState.first { !it.isTesting } }
-        kotlinx.coroutines.delay(2_000)
-        val best = serversForGroup(groupId).value
-            .filter { it.testDelayMillis > 0L }
-            .minByOrNull { it.testDelayMillis }
-        if (best == null) {
+        val ok = connectFirstSuccessful(excludeGuid = before)
+        if (ok) {
+            _autoSwitchNotice.value = "تم التبديل تلقائياً إلى أول تكوين ناجح"
+        } else {
             // فشلت جميع التكوينات: يبقى التكوين الحالي محدداً، مع تنبيه صوتي
             _autoSwitchNotice.value = "فشلت جميع التكوينات، تم الإبقاء على التكوين الحالي"
             playAlarmTone()
-            return
+            before?.let { updateSelectedGuid(it) }
+            if (uiState.value.isRunning) restartServiceSafely()
         }
-        if (best.guid == before || !uiState.value.isRunning) return
-        onAction(MainAction.SelectServer(best.guid))
-        restartServiceSafely() // إعادة الاتصال بالتكوين الجديد
-        _autoSwitchNotice.value = "تم التبديل تلقائياً إلى ${best.profile.remarks} (${best.testDelayMillis} ms)"
     }
 
     /** نغمة تنبيه مُولَّدة داخل التطبيق (دون ملف خارجي)، تُشغَّل مرة واحدة. */
