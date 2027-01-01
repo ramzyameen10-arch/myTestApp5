@@ -246,6 +246,22 @@ object AngConfigManager {
      * @param append Whether to append the configurations.
      * @return The number of configurations parsed.
      */
+    private val completeLinkRegex = Regex("^(vless|trojan|tuic|hysteria2|hy2)://[^@\\s]+@[^/?#\\s:]+:\\d+.*$", RegexOption.IGNORE_CASE)
+
+    /** يتحقق أن السطر رابط مكتمل (مضيف ومنفذ) قبل قبوله، فلا يُحفظ سطر مقطوع كتكوين صالح. */
+    private fun isCompleteShareLink(line: String): Boolean {
+        val l = line.trim()
+        return when {
+            l.startsWith("vmess://", ignoreCase = true) -> Regex("^vmess://[A-Za-z0-9+/=_-]{16,}$").matches(l)
+            l.startsWith("ss://", ignoreCase = true) -> Regex("^ss://[A-Za-z0-9+/=_-]{8,}.*$").matches(l) ||
+                Regex("^ss://.+@[^/?#\\s:]+:\\d+.*$", RegexOption.IGNORE_CASE).matches(l)
+            l.startsWith("vless://", true) || l.startsWith("trojan://", true) ||
+                l.startsWith("tuic://", true) || l.startsWith("hysteria2://", true) || l.startsWith("hy2://", true) ->
+                completeLinkRegex.matches(l)
+            else -> true // بروتوكولات أخرى تُترك لمحلل التطبيق
+        }
+    }
+
     private fun parseBatchConfig(servers: String?, subid: String, append: Boolean): Int {
         try {
             if (servers == null) {
@@ -264,6 +280,7 @@ object AngConfigManager {
                     if (it.startsWith(AppConfig.V2RAYNFMTS, ignoreCase = true)) {
                         v2raynLines.add(it)
                     } else {
+                        if (!isCompleteShareLink(it)) return@forEach
                         val config = parseConfig(it, subid, subItem)
                         if (config != null) {
                             configs.add(config)
@@ -273,6 +290,13 @@ object AngConfigManager {
 
             val v2raynConfigs = V2rayNFmt.parse(v2raynLines, subid)
             val allConfigs = v2raynConfigs + configs
+
+            // حماية القائمة: لا نستبدل التكوينات القديمة إلا إذا كانت معظم الأسطر صالحة
+            val nonBlankLines = servers.lines().count { it.isNotBlank() }
+            if (!append && subid.isNotBlank() && nonBlankLines > 0 && allConfigs.size * 2 < nonBlankLines) {
+                LogUtil.e(AppConfig.TAG, "Rejected subscription update: most lines are invalid")
+                return 0
+            }
 
             if (allConfigs.isNotEmpty()) {
                 commitProfiles(
@@ -307,7 +331,10 @@ object AngConfigManager {
         val rawConfigs = mutableMapOf<String, String>()
 
         configs.forEach { parsed ->
-            val key = Utils.getUuid()
+            // معرّف ثابت مأخوذ من محتوى التكوين: إن بقي كما هو يبقى معرّفه، فلا تضيع إعداداته
+            val key = java.util.UUID.nameUUIDFromBytes(
+                JsonUtil.toJson(parsed.profile).toByteArray(Charsets.UTF_8)
+            ).toString()
             keyToProfile[key] = parsed.profile
             parsed.rawConfig?.let { raw -> rawConfigs[key] = raw }
         }
