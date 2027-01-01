@@ -58,6 +58,7 @@ class NetworkMonitor(
             val previous = upstream
             upstream = network
             onUnderlyingNetworksChanged(arrayOf(network))
+            publishUpstreamTransport(network, connectivity.getNetworkCapabilities(network))
             if (previous != null && previous != network) {
                 scheduleHandover(network)
             }
@@ -66,10 +67,12 @@ class NetworkMonitor(
         override fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) {
             // it's a good idea to refresh capabilities
             onUnderlyingNetworksChanged(arrayOf(network))
+            publishUpstreamTransport(network, networkCapabilities)
         }
 
         override fun onLost(network: Network) {
             onUnderlyingNetworksChanged(null)
+            UnderlyingNetworkState.set(0)
         }
     }
 
@@ -86,6 +89,16 @@ class NetworkMonitor(
         }
     }
 
+    private fun publishUpstreamTransport(network: Network, caps: NetworkCapabilities?) {
+        val t = when {
+            caps == null -> 0
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> 1
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> 2
+            else -> 0
+        }
+        UnderlyingNetworkState.set(t)
+    }
+
     /**
      * Stops watching and drops the tracked state. Safe to call more than once.
      */
@@ -93,6 +106,7 @@ class NetworkMonitor(
         handoverJob?.cancel()
         handoverJob = null
         upstream = null
+        UnderlyingNetworkState.set(0)
         if (!registered) return
         registered = false
         try {

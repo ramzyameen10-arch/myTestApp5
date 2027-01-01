@@ -1262,6 +1262,7 @@ class MainViewModel(
     private val networkTransports = HashMap<Network, Int>() // 1 = واي فاي، 2 = بيانات
     private val _activeNetworkType = MutableStateFlow(0)
     val activeNetworkType: StateFlow<Int> = _activeNetworkType.asStateFlow()
+    val underlyingNetworkType: StateFlow<Int> = com.v2ray.ang.service.UnderlyingNetworkState.transport
     private var activeTransport = 0
     private var switchJob: Job? = null
     private var networkCallback: ConnectivityManager.NetworkCallback? = null

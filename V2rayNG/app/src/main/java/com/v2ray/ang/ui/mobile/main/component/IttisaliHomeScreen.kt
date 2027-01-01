@@ -84,7 +84,8 @@ fun IttisaliHomeScreen(
     val notice by mainViewModel.autoSwitchNotice.collectAsStateWithLifecycle()
     val wifiMode by mainViewModel.wifiMode.collectAsStateWithLifecycle()
     val cellMode by mainViewModel.cellMode.collectAsStateWithLifecycle()
-    val networkType by mainViewModel.activeNetworkType.collectAsStateWithLifecycle()
+    val underlyingType by mainViewModel.underlyingNetworkType.collectAsStateWithLifecycle()
+    val carriedType = if (uiState.isRunning) underlyingType else 0
     val modeOptions = servers.map { it.guid to it.profile.remarks }
 
     var menuOpen by remember { mutableStateOf(false) }
@@ -283,11 +284,11 @@ fun IttisaliHomeScreen(
 
                 Spacer(Modifier.height(12.dp))
 
-                NetworkModeRow("شبكة الواي فاي", wifiMode, modeOptions, networkType == 1) {
+                NetworkModeRow("شبكة الواي فاي", wifiMode, modeOptions, carriedType == 1) {
                     mainViewModel.setNetworkMode(1, it)
                 }
                 Spacer(Modifier.height(8.dp))
-                NetworkModeRow("البيانات", cellMode, modeOptions, networkType == 2) {
+                NetworkModeRow("البيانات", cellMode, modeOptions, carriedType == 2) {
                     mainViewModel.setNetworkMode(2, it)
                 }
             }
