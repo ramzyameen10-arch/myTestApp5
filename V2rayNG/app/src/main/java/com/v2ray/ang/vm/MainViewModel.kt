@@ -1333,7 +1333,7 @@ class MainViewModel(
                         outageAlarmed = true
                         _autoSwitchNotice.value = "انقطع الإنترنت عبر الاتصال الحالي"
                         playAlarmTone()
-                        restartServiceSafely()
+                        // لا تُفصل الخدمة عند الانقطاع: يستمر الفحص بالبنج
                     }
                 }
             }
