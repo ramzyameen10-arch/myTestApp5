@@ -1278,14 +1278,22 @@ class MainViewModel(
     val wifiMode: StateFlow<String> = _wifiMode.asStateFlow()
     private val _cellMode = MutableStateFlow(MmkvManager.decodeSettingsString(cellModeKey, "auto") ?: "auto")
     val cellMode: StateFlow<String> = _cellMode.asStateFlow()
+    private val _wifiName = MutableStateFlow(MmkvManager.decodeSettingsString("ittisali_name_wifi", "") ?: "")
+    val wifiModeName: StateFlow<String> = _wifiName.asStateFlow()
+    private val _cellName = MutableStateFlow(MmkvManager.decodeSettingsString("ittisali_name_cell", "") ?: "")
+    val cellModeName: StateFlow<String> = _cellName.asStateFlow()
 
-    fun setNetworkMode(transport: Int, value: String) {
+    fun setNetworkMode(transport: Int, value: String, name: String = "") {
         if (transport == 1) {
             MmkvManager.encodeSettings(wifiModeKey, value)
+            MmkvManager.encodeSettings("ittisali_name_wifi", name)
             _wifiMode.value = value
+            _wifiName.value = name
         } else {
             MmkvManager.encodeSettings(cellModeKey, value)
+            MmkvManager.encodeSettings("ittisali_name_cell", name)
             _cellMode.value = value
+            _cellName.value = name
         }
     }
 

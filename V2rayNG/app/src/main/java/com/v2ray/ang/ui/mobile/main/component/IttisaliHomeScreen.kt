@@ -61,6 +61,7 @@ private val AutoButton = Color(0xFF1E88E5)
 private val PanelBg = Color(0xFF161B22)
 private val GreenDot = Color(0xFF43A047)
 private val GreyDot = Color(0xFF455A64)
+private val RedDot = Color(0xFFE53935)
 
 /**
  * واجهة "اتصالي" الرئيسية. واجهة عرض تعتمد على الـ ViewModel نفسه،
@@ -86,6 +87,20 @@ fun IttisaliHomeScreen(
     val cellMode by mainViewModel.cellMode.collectAsStateWithLifecycle()
     val underlyingType by mainViewModel.underlyingNetworkType.collectAsStateWithLifecycle()
     val carriedType = if (uiState.isRunning) underlyingType else 0
+    val wifiName by mainViewModel.wifiModeName.collectAsStateWithLifecycle()
+    val cellName by mainViewModel.cellModeName.collectAsStateWithLifecycle()
+
+    // بعد التحديث قد تتغير معرّفات التكوينات، فنربط الاختيار بالتكوين الذي يحمل الاسم نفسه
+    LaunchedEffect(servers, wifiMode, cellMode) {
+        if (servers.isEmpty()) return@LaunchedEffect
+        fun relink(transport: Int, mode: String, name: String) {
+            if (mode == "auto" || mode.isEmpty() || servers.any { it.guid == mode }) return
+            val match = servers.firstOrNull { it.profile.remarks == name } ?: return
+            mainViewModel.setNetworkMode(transport, match.guid, match.profile.remarks)
+        }
+        relink(1, wifiMode, wifiName)
+        relink(2, cellMode, cellName)
+    }
     val modeOptions = servers.map { it.guid to it.profile.remarks }
 
     var menuOpen by remember { mutableStateOf(false) }
@@ -284,13 +299,21 @@ fun IttisaliHomeScreen(
 
                 Spacer(Modifier.height(12.dp))
 
-                NetworkModeRow("شبكة الواي فاي", wifiMode, modeOptions, carriedType == 1) {
-                    mainViewModel.setNetworkMode(1, it)
-                }
+                NetworkModeRow(
+                    label = "شبكة الواي فاي",
+                    value = wifiMode,
+                    options = modeOptions,
+                    connected = networkType == 1,
+                    carrying = running && carriedType == 1
+                ) { guid -> mainViewModel.setNetworkMode(1, guid, modeOptions.firstOrNull { it.first == guid }?.second ?: "") }
                 Spacer(Modifier.height(8.dp))
-                NetworkModeRow("البيانات", cellMode, modeOptions, carriedType == 2) {
-                    mainViewModel.setNetworkMode(2, it)
-                }
+                NetworkModeRow(
+                    label = "البيانات",
+                    value = cellMode,
+                    options = modeOptions,
+                    connected = networkType == 2,
+                    carrying = running && carriedType == 2
+                ) { guid -> mainViewModel.setNetworkMode(2, guid, modeOptions.firstOrNull { it.first == guid }?.second ?: "") }
             }
 
             Spacer(Modifier.weight(1f))
@@ -336,13 +359,14 @@ fun IttisaliHomeScreen(
     }
 }
 
-/** صف اختيار وضع نوع الشبكة: تلقائي أو تكوين ثابت، مع مؤشر أخضر على النوع المتصل حالياً. */
+/** صف اختيار وضع نوع الشبكة: نقطة خضراء = الشبكة نشطة، ونقطة حمراء = الإنترنت يمر عبرها. */
 @Composable
 private fun NetworkModeRow(
     label: String,
     value: String,
     options: List<Pair<String, String>>,
-    active: Boolean,
+    connected: Boolean,
+    carrying: Boolean,
     onPick: (String) -> Unit,
 ) {
     var open by remember { mutableStateOf(false) }
@@ -352,7 +376,14 @@ private fun NetworkModeRow(
             Modifier
                 .size(10.dp)
                 .clip(CircleShape)
-                .background(if (active) GreenDot else GreyDot)
+                .background(if (connected) GreenDot else GreyDot)
+        )
+        Spacer(Modifier.width(6.dp))
+        Box(
+            Modifier
+                .size(10.dp)
+                .clip(CircleShape)
+                .background(if (carrying) RedDot else GreyDot)
         )
         Spacer(Modifier.width(8.dp))
         Text(label, fontSize = 16.sp, color = TextSecondary, modifier = Modifier.weight(1f))
