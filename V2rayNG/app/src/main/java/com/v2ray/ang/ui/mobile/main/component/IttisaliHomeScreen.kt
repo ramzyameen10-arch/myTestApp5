@@ -85,6 +85,7 @@ fun IttisaliHomeScreen(
     val notice by mainViewModel.autoSwitchNotice.collectAsStateWithLifecycle()
     val wifiMode by mainViewModel.wifiMode.collectAsStateWithLifecycle()
     val cellMode by mainViewModel.cellMode.collectAsStateWithLifecycle()
+    val networkType by mainViewModel.activeNetworkType.collectAsStateWithLifecycle()
     val underlyingType by mainViewModel.underlyingNetworkType.collectAsStateWithLifecycle()
     val carriedType = if (uiState.isRunning) underlyingType else 0
     val wifiName by mainViewModel.wifiModeName.collectAsStateWithLifecycle()
